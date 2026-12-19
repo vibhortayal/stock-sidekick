@@ -168,3 +168,45 @@ async def test_function_response_carries_the_call_id_when_gemini_gave_one():
     parts = json.loads(seen[0].content)["contents"][2]["parts"]
     assert parts[0]["functionResponse"] == {"id": "fc_9", "name": "a", "response": {"ok": True}}
     assert "id" not in parts[1]["functionResponse"]
+
+
+async def test_busy_model_is_tried_again_and_then_succeeds(monkeypatch):
+    monkeypatch.setattr(llm, "RETRY_WAITS", (0, 0))
+    seen = []
+    model = gemini([(503, {"error": {"message": "high demand"}}), (200, fixture("gemini_text.json"))], seen)
+    reply = await model.complete("s", [{"role": "user", "text": "q"}], [])
+    assert reply.text and len(seen) == 2
+
+
+async def test_network_failure_is_tried_again(monkeypatch):
+    monkeypatch.setattr(llm, "RETRY_WAITS", (0, 0))
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(200, json=fixture("gemini_text.json"))
+
+    model = GeminiLLM(KEY, "gemini-test", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert (await model.complete("s", [{"role": "user", "text": "q"}], [])).text
+    assert len(calls) == 2
+
+
+async def test_busy_model_gives_a_clear_error_after_three_tries(monkeypatch):
+    monkeypatch.setattr(llm, "RETRY_WAITS", (0, 0))
+    seen = []
+    model = gemini([(503, {"error": {"message": "high demand"}})] * 3, seen)
+    with pytest.raises(ToolError) as e:
+        await model.complete("s", [{"role": "user", "text": "q"}], [])
+    assert len(seen) == 3
+    assert str(e.value) == "Gemini is busy (HTTP 503) after 3 tries. Wait a minute, or set SIDEKICK_MODEL to another model."
+
+
+async def test_a_bad_request_is_not_tried_again(monkeypatch):
+    monkeypatch.setattr(llm, "RETRY_WAITS", (0, 0))
+    seen = []
+    model = gemini([(400, {"error": {"message": "bad"}})], seen)
+    with pytest.raises(ToolError):
+        await model.complete("s", [{"role": "user", "text": "q"}], [])
+    assert len(seen) == 1

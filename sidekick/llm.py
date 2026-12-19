@@ -12,6 +12,8 @@ from sidekick.tools.registry import Tool
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT = "stock-sidekick", "gemini-api-key"
+RETRY_WAITS = (2, 6)  # seconds before the second and the third try
+BUSY = {500, 502, 503, 504}
 SCHEMA_KEYS = {"type", "properties", "required", "description", "enum", "items", "minimum", "maximum", "minItems", "maxItems"}
 
 
@@ -84,11 +86,23 @@ class GeminiLLM:
         if tools:
             body["tools"] = [{"functionDeclarations": [
                 {"name": t.name, "description": t.description, "parameters": _gemini_schema(t.parameters)} for t in tools]}]
-        try:
-            response = await self._client.post(f"{BASE}/models/{self.model}:generateContent", json=body,
-                                               headers={"x-goog-api-key": self._key}, timeout=60.0)
-        except httpx.HTTPError:
-            raise ToolError("Gemini did not answer.", "Check the network and try again.") from None
+        response = None
+        for wait in (*RETRY_WAITS, None):  # a busy or slow model gets two more tries
+            try:
+                response = await self._client.post(f"{BASE}/models/{self.model}:generateContent", json=body,
+                                                   headers={"x-goog-api-key": self._key}, timeout=90.0)
+            except httpx.HTTPError:
+                response = None
+            if response is not None and response.status_code not in BUSY:
+                break
+            if wait is not None:
+                await asyncio.sleep(wait)
+        tries = len(RETRY_WAITS) + 1
+        if response is None:
+            raise ToolError(f"Gemini did not answer after {tries} tries.", "Check the network, or set SIDEKICK_MODEL to another model.")
+        if response.status_code in BUSY:
+            raise ToolError(f"Gemini is busy (HTTP {response.status_code}) after {tries} tries.",
+                            "Wait a minute, or set SIDEKICK_MODEL to another model.")
         if response.status_code == 429:
             raise ToolError("Gemini quota reached.", "Wait a minute or pick another model.")
         if not response.is_success:
