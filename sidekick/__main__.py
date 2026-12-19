@@ -8,6 +8,7 @@ import sys
 from sidekick import agent, http, llm
 from sidekick.errors import ToolError
 from sidekick.runlog import RunLog
+from sidekick.settings import load_env_file
 from sidekick.tools import registry
 
 
@@ -115,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("sources", help="test each data source with one live call")
     sub.add_parser("serve", help="start the local server for the Chrome side panel")
     args = parser.parse_args(argv)
+    load_env_file()
     if args.command == "serve":
         import uvicorn
 

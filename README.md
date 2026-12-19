@@ -56,10 +56,20 @@ scripts/setup.sh                      # makes .venv (Python 3.12), installs the 
 security add-generic-password -s stock-sidekick -a gemini-api-key -w
 # or: export GEMINI_API_KEY=...
 
-export SIDEKICK_SEC_USER_AGENT="Your Name your@email"   # the SEC asks for a contact
-.venv/bin/python -m sidekick sources                    # tests each data source
 .venv/bin/python -m sidekick models                     # the models your key can call
-export SIDEKICK_MODEL=<one name from the list>
+```
+
+Then make a file `.env` in this folder (git ignores it) with your settings:
+
+```sh
+# The SEC asks for a contact (for get_recent_filings):
+SIDEKICK_SEC_USER_AGENT="Your Name your@email"
+# One name from the models list:
+SIDEKICK_MODEL=gemini-flash-latest
+```
+
+```sh
+.venv/bin/python -m sidekick sources                    # tests each data source
 ```
 
 The first time, macOS can ask if `security` may read the key. Select **Always Allow**.
