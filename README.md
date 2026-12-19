@@ -94,11 +94,17 @@ To see the panel with no API key, start the server with `SIDEKICK_FAKE_LLM=1`. A
 
 ## Example questions and the tools the agent used
 
-The logs of the real runs are in `logs/`. This table is filled from those logs.
+These are real runs with `gemini-flash-latest`. Each log has the full conversation: each LLM reply, each tool call and each tool result.
 
-| Question | Tools the agent used |
-|---|---|
-| _to be added from the demo runs_ | |
+| Question | Tools the agent used (→ is a new LLM call) | LLM calls | Log |
+|---|---|---|---|
+| Is NVDA above its 50-day average, and what is the RSI? | `compute_indicators` + `get_price_history` | 2 | [log](logs/20261219-125746-is-nvda-above-its-50-day-average-and-wha.md) |
+| Which sectors led in the last 30 days, and how did the Technology sector do? | `rank_sectors` | 2 | [log](logs/20261219-125903-which-sectors-led-in-the-last-30-days-an.md) |
+| Tell me when NVDA goes above 150. | `set_price_alert` + `get_price_history` | 2 | [log](logs/20261219-125916-tell-me-when-nvda-goes-above-150.md) |
+| Find the sector with the best return in the last 30 days. Then give me the RSI and the 20-day average of that sector's ETF. | `rank_sectors` → `compute_indicators` | 3 | [log](logs/20261219-130249-find-the-sector-with-the-best-return-in.md) |
+| Find NVDA news for the last 2 weeks and link each news date to the price move on that date. | `get_stock_news` + `get_price_history` | 2 | [log](logs/20261219-130458-find-nvda-news-for-the-last-2-weeks-and.md) |
+
+In the last run, the second tool call uses the result of the first: the agent finds the best sector, then asks for the indicators of that sector's ETF.
 
 ## Safety rules in the code
 
