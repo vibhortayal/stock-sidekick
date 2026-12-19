@@ -103,6 +103,7 @@ These are real runs with `gemini-flash-latest`. Each log has the full conversati
 | Tell me when NVDA goes above 150. | `set_price_alert` + `get_price_history` | 2 | [log](logs/20261219-125916-tell-me-when-nvda-goes-above-150.md) |
 | Find the sector with the best return in the last 30 days. Then give me the RSI and the 20-day average of that sector's ETF. | `rank_sectors` → `compute_indicators` | 3 | [log](logs/20261219-130249-find-the-sector-with-the-best-return-in.md) |
 | Find NVDA news for the last 2 weeks and link each news date to the price move on that date. | `get_stock_news` + `get_price_history` | 2 | [log](logs/20261219-130458-find-nvda-news-for-the-last-2-weeks-and.md) |
+| What are the latest SEC filings for NVDA, and what do they say? | `get_recent_filings` → `get_stock_news` | 3 | [log](logs/20261219-131726-what-are-the-latest-sec-filings-for-nvda.md) |
 
 In the last run, the second tool call uses the result of the first: the agent finds the best sector, then asks for the indicators of that sector's ETF.
 
