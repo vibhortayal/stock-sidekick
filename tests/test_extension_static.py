@@ -67,3 +67,13 @@ def test_logic_unit_tests_pass_in_node():
     tests = sorted(str(p) for p in (EXT.parent / "tests" / "js").glob("*.test.js"))
     result = subprocess.run([node, "--test", *tests], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout[-2000:]
+
+
+def test_a_finished_answer_is_shown_from_its_question():
+    js = (EXT / "sidepanel.js").read_text()
+    assert "showFromStart" in js and "offsetTop" in js
+
+
+def test_long_commands_wrap_instead_of_scrolling_sideways():
+    css = (EXT / "sidepanel.css").read_text()
+    assert "overflow-x: hidden" in css and ".command code" in css
