@@ -1,4 +1,4 @@
-"""Save one agent run: a .jsonl file (one event per line) and a readable .md copy."""
+"""Save one conversation: a .jsonl file (one event per line) and a readable .md copy."""
 
 import json
 import re
@@ -30,6 +30,8 @@ def to_markdown(question: str, model: str, events: list[dict]) -> str:
             out += ["## Answer", "", e["text"], ""]
         elif e["type"] == "error":
             out += ["## Error", "", e["message"], ""]
+        elif e["type"] == "question":
+            out += ["## Follow-up question", "", e["text"], "", "## Steps", ""]
     return "\n".join(out)
 
 
@@ -50,7 +52,12 @@ class RunLog:
         self.events.append(event)
         self._line(event)
 
+    def add_question(self, text: str) -> None:
+        """A follow-up question in the same conversation."""
+        self.write({"type": "question", "text": text})
+
     def close(self) -> Path:
+        """Write the readable copy. It can be called again after more questions."""
         markdown = self.path.with_suffix(".md")
         markdown.write_text(redact(to_markdown(self.question, self.model, self.events)))
         return markdown

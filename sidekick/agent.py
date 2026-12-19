@@ -8,6 +8,7 @@ from sidekick.llm import LLM
 from sidekick.tools import registry
 
 MAX_TURNS = 8
+MAX_QUESTIONS = 10  # a conversation keeps its newest 10 questions and what came with them
 
 SYSTEM_PROMPT = """You are Stock Sidekick, a stock research assistant. You answer with data from your tools.
 
@@ -20,29 +21,44 @@ Rules:
 6. In the final answer, give the numbers with their dates, say which tools they came from, and keep it short."""
 
 
-async def run(question: str, llm: LLM, *, log=None) -> AsyncIterator[dict]:
-    """Yield one event for each step: llm_reply, tool_call, tool_result, then final or error."""
+def _keep_newest(history: list[dict]) -> None:
+    starts = [i for i, m in enumerate(history) if m["role"] == "user"]
+    if len(starts) > MAX_QUESTIONS:
+        del history[:starts[-MAX_QUESTIONS]]
+
+
+async def run(question: str, llm: LLM, *, log=None, history: list[dict] | None = None) -> AsyncIterator[dict]:
+    """Yield one event for each step: llm_reply, tool_call, tool_result, then final or error.
+
+    With a history list, the question is a follow-up: the LLM sees all earlier questions, tool results and
+    answers. A question that ends well stays in the history; one that fails is taken out again."""
 
     def emit(event: dict) -> dict:
         if log is not None:
             log.write(event)
         return event
 
-    messages: list[dict] = [{"role": "user", "text": question}]
+    messages = history if history is not None else []
+    start = len(messages)
+    messages.append({"role": "user", "text": question})
     used: list[str] = []
     for turn in range(1, MAX_TURNS + 1):
         try:
             reply = await llm.complete(SYSTEM_PROMPT, messages, list(registry.TOOLS.values()))
         except ToolError as e:
+            del messages[start:]
             yield emit({"type": "error", "turn": turn, "message": str(e)})
             return
         except Exception as e:  # no detail: a traceback can hold a secret
+            del messages[start:]
             yield emit({"type": "error", "turn": turn, "message": f"The LLM call failed ({type(e).__name__})."})
             return
         calls = [{"id": c.id, "name": c.name, "args": c.args} for c in reply.tool_calls]
         yield emit({"type": "llm_reply", "turn": turn, "text": reply.text, "tool_calls": calls})
         if not calls:
             text = reply.text or "The model gave an empty answer. Ask the question again in another way."
+            messages.append({"role": "assistant", "text": reply.text, "tool_calls": [], "raw": reply.raw})
+            _keep_newest(messages)
             yield emit({"type": "final", "turn": turn, "text": text})
             return
         messages.append({"role": "assistant", "text": reply.text, "tool_calls": reply.tool_calls, "raw": reply.raw})
@@ -55,6 +71,7 @@ async def run(question: str, llm: LLM, *, log=None) -> AsyncIterator[dict]:
                 used.append(c["name"])
             yield emit({"type": "tool_result", "turn": turn, "id": c["id"], "name": c["name"], "ok": result["ok"],
                         "result": result["data"] if result["ok"] else result["error"]})
+    del messages[start:]
     found = ", ".join(dict.fromkeys(used)) or "none"
     yield emit({"type": "final", "turn": MAX_TURNS, "text": f"I reached the limit of {MAX_TURNS} steps before I had a complete answer. "
                 f"Tools that gave data: {found}. See the tool results above, or ask a smaller question."})

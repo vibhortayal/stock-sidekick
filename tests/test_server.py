@@ -150,3 +150,65 @@ def test_health_looks_for_the_key_of_the_model_provider(client, monkeypatch):
     monkeypatch.setenv("SIDEKICK_MODEL", "muse-spark-1.3")
     monkeypatch.setenv("MUSE_API_KEY", "k")
     assert client.get("/health").json()["key"] is True
+
+
+class RecordingLLM:
+    """Answers at once and records what it was sent."""
+
+    model = "scripted"
+    sent: list = []
+
+    async def complete(self, system, messages, tools):
+        RecordingLLM.sent.append([m.get("text") for m in messages if m["role"] == "user"])
+        return LLMReply(f"Answer {len(RecordingLLM.sent)}.", [], {"role": "model", "parts": []})
+
+
+@pytest.fixture
+def chat_client(client):
+    RecordingLLM.sent = []
+
+    async def factory():
+        return RecordingLLM()
+
+    client.app.state.llm_factory = factory
+    server.CHATS.clear()
+    return client
+
+
+def test_follow_up_in_the_same_chat_sees_the_earlier_question(chat_client):
+    events_of(chat_client.post("/ask", json={"question": "First?", "chat_id": "chat-aaaaaaaa"}, headers=EXT))
+    events_of(chat_client.post("/ask", json={"question": "Second?", "chat_id": "chat-aaaaaaaa"}, headers=EXT))
+    assert RecordingLLM.sent == [["First?"], ["First?", "Second?"]]
+
+
+def test_another_chat_id_starts_fresh(chat_client):
+    events_of(chat_client.post("/ask", json={"question": "First?", "chat_id": "chat-aaaaaaaa"}, headers=EXT))
+    events_of(chat_client.post("/ask", json={"question": "Other?", "chat_id": "chat-bbbbbbbb"}, headers=EXT))
+    assert RecordingLLM.sent == [["First?"], ["Other?"]]
+
+
+def test_no_chat_id_is_a_single_question(chat_client):
+    events_of(chat_client.post("/ask", json={"question": "A?"}, headers=EXT))
+    events_of(chat_client.post("/ask", json={"question": "B?"}, headers=EXT))
+    assert RecordingLLM.sent == [["A?"], ["B?"]]
+
+
+def test_bad_chat_id_is_refused(chat_client):
+    response = chat_client.post("/ask", json={"question": "A?", "chat_id": "../../etc"}, headers=EXT)
+    assert response.status_code == 400 and "chat_id" in response.json()["error"]
+
+
+def test_one_log_file_for_each_chat(chat_client, tmp_path):
+    for q in ("First?", "Second?"):
+        events_of(chat_client.post("/ask", json={"question": q, "chat_id": "chat-aaaaaaaa"}, headers=EXT))
+    logs = list((tmp_path / "logs").glob("*.jsonl"))
+    assert len(logs) == 1
+    assert [json.loads(l)["text"] for l in logs[0].read_text().splitlines() if '"question"' in l] == ["First?", "Second?"]
+    assert "Second?" in logs[0].with_suffix(".md").read_text()
+
+
+def test_only_the_newest_chats_stay_in_memory(chat_client, monkeypatch):
+    monkeypatch.setattr(server, "MAX_CHATS", 2)
+    for n in range(3):
+        events_of(chat_client.post("/ask", json={"question": "Q?", "chat_id": f"chat-{n:08d}"}, headers=EXT))
+    assert list(server.CHATS) == ["chat-00000001", "chat-00000002"]

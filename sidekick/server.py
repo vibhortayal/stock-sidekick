@@ -5,6 +5,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -77,14 +78,34 @@ async def fired_alerts(request: Request) -> JSONResponse:
         return JSONResponse({"fired": [], "error": str(e)})
 
 
+MAX_CHATS = 20  # conversations kept in memory; the oldest goes first. All are lost when the server stops.
+CHATS: dict[str, dict] = {}  # chat id -> {"history": [...], "log": RunLog or None}
+CHAT_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+
+
+def _chat(chat_id: str | None) -> dict:
+    if chat_id is None:
+        return {"history": [], "log": None}
+    if chat_id not in CHATS:
+        CHATS[chat_id] = {"history": [], "log": None}
+        while len(CHATS) > MAX_CHATS:
+            CHATS.pop(next(iter(CHATS)))
+    return CHATS[chat_id]
+
+
 async def ask(request: Request) -> Response:
     try:
         body = await request.json()
-        question = body["question"].strip() if isinstance(body, dict) and isinstance(body.get("question"), str) else ""
     except ValueError:
-        question = ""
+        body = None
+    body = body if isinstance(body, dict) else {}
+    question = body["question"].strip() if isinstance(body.get("question"), str) else ""
     if not 1 <= len(question) <= 1000:
         return JSONResponse({"error": 'Send JSON with a "question" of 1 to 1000 characters.'}, status_code=400)
+    chat_id = body.get("chat_id")
+    if chat_id is not None and not (isinstance(chat_id, str) and CHAT_ID.match(chat_id)):
+        return JSONResponse({"error": "chat_id must be 8 to 64 letters, digits or dashes."}, status_code=400)
+    chat = _chat(chat_id)
 
     async def stream():
         try:
@@ -92,12 +113,15 @@ async def ask(request: Request) -> Response:
         except ToolError as e:
             yield _sse({"type": "error", "turn": 0, "message": str(e)})
             return
-        run_log = RunLog(log_dir(), question, model=model.model)
+        if chat["log"] is None:
+            chat["log"] = RunLog(log_dir(), question, model=model.model)
+        else:
+            chat["log"].add_question(question)
         try:
-            async for event in agent.run(question, model, log=run_log):
+            async for event in agent.run(question, model, log=chat["log"], history=chat["history"]):
                 yield _sse(event)
         finally:
-            run_log.close()
+            chat["log"].close()
             if hasattr(model, "aclose"):
                 await model.aclose()
 

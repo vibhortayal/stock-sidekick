@@ -32,3 +32,11 @@ def test_page_has_no_inline_script():
     html = (EXT / "sidepanel.html").read_text()
     assert "<script src=\"sidepanel.js\"></script>" in html
     assert html.count("<script") == 1 and "onclick=" not in html
+
+
+def test_panel_keeps_a_conversation_and_can_start_a_new_one():
+    html = (EXT / "sidepanel.html").read_text()
+    js = (EXT / "sidepanel.js").read_text()
+    assert 'id="new-chat"' in html
+    assert "chat_id: chatId" in js and "crypto.randomUUID()" in js
+    assert js.count("chain.replaceChildren()") == 1  # only New chat clears the cards

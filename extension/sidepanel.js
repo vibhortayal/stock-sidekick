@@ -7,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const chain = $('chain');
   let events = [];
-  let question = '';
+  let chatId = crypto.randomUUID();  // one conversation; New chat starts another
   let busy = false;
 
   function el(tag, className, text) {
@@ -60,7 +60,9 @@
   }
 
   function draw(e) {
-    if (e.type === 'llm_reply') {
+    if (e.type === 'question') {
+      card('question', 'You').appendChild(el('p', '', e.text));
+    } else if (e.type === 'llm_reply') {
       const asked = e.tool_calls.map((c) => c.name).join(', ');
       const box = card('llm', 'Turn ' + e.turn + ' · LLM', asked ? 'asks for: ' + asked : 'answers');
       if (e.text) box.appendChild(el('p', '', e.text));
@@ -78,10 +80,12 @@
   }
 
   function toMarkdown() {
-    const out = ['# Stock Sidekick run', '', '## Question', '', question, '', '## Steps', ''];
+    const out = ['# Stock Sidekick conversation', ''];
     const block = (v) => '```json\n' + JSON.stringify(v, null, 2) + '\n```';
     for (const e of events) {
-      if (e.type === 'llm_reply') {
+      if (e.type === 'question') {
+        out.push('## Question', '', e.text, '', '## Steps', '');
+      } else if (e.type === 'llm_reply') {
         const asked = e.tool_calls.map((c) => c.name).join(', ') || 'no tool';
         out.push('### Turn ' + e.turn + ': LLM reply (asks for: ' + asked + ')', '', e.text || '_(no text)_', '');
       } else if (e.type === 'tool_call') {
@@ -100,17 +104,19 @@
   async function ask(text) {
     if (busy) return;
     busy = true;
-    question = text;
-    events = [];
-    chain.replaceChildren();
+    const asked = { type: 'question', text: text };
+    events.push(asked);
+    draw(asked);
+    $('question').value = '';
     $('ask').disabled = true;
+    $('new-chat').disabled = true;
     $('copy').disabled = true;
     $('ask').textContent = 'Working…';
     try {
       const response = await fetch(SERVER + '/ask', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ question: text })
+        body: JSON.stringify({ question: text, chat_id: chatId })
       });
       if (!response.ok) {
         let message = 'The server refused the question (HTTP ' + response.status + ').';
@@ -141,6 +147,7 @@
       busy = false;
       $('ask').disabled = false;
       $('ask').textContent = 'Ask';
+      $('new-chat').disabled = false;
       $('copy').disabled = events.length === 0;
     }
   }
@@ -169,6 +176,13 @@
   for (const button of document.querySelectorAll('.example')) {
     button.addEventListener('click', () => { $('question').value = button.textContent; $('question').focus(); });
   }
+  $('new-chat').addEventListener('click', () => {
+    chatId = crypto.randomUUID();
+    events = [];
+    chain.replaceChildren();
+    $('copy').disabled = true;
+    $('question').focus();
+  });
   $('copy').addEventListener('click', async () => {
     await navigator.clipboard.writeText(toMarkdown());
     $('copy').textContent = 'Copied';

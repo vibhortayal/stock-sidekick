@@ -35,3 +35,19 @@ def test_a_key_in_an_event_never_reaches_the_files(tmp_path):
     log.write({"type": "error", "turn": 1, "message": f"bad key {KEY}"})
     log.close()
     assert all(KEY not in p.read_text() for p in tmp_path.iterdir())
+
+
+def test_a_follow_up_question_goes_in_the_same_log(tmp_path):
+    log = RunLog(tmp_path, "Say a.", model="scripted")
+    log.write({"type": "final", "turn": 1, "text": "a"})
+    log.close()
+    log.add_question("And b?")
+    log.write({"type": "final", "turn": 1, "text": "b"})
+    log.close()
+    files = sorted(p.name for p in tmp_path.iterdir())
+    assert len(files) == 2
+    jsonl = list(tmp_path.glob("*.jsonl"))[0]
+    lines = [json.loads(line) for line in jsonl.read_text().splitlines()]
+    assert [l["type"] for l in lines] == ["question", "final", "question", "final"] and lines[2]["text"] == "And b?"
+    markdown = jsonl.with_suffix(".md").read_text()
+    assert markdown.index("Say a.") < markdown.index("## Follow-up question") < markdown.index("And b?")

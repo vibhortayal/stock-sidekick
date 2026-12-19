@@ -143,3 +143,43 @@ def test_system_prompt_has_the_rules():
 async def test_empty_final_text_is_replaced(tools):
     events = await collect("Q", ScriptedLLM([text("")]))
     assert events[-1]["type"] == "final" and events[-1]["text"]
+
+
+async def ask_in_chat(question, llm, history):
+    return [event async for event in agent.run(question, llm, history=history)]
+
+
+async def test_follow_up_sees_the_earlier_question_tool_results_and_answer(tools):
+    history = []
+    await ask_in_chat("Say a.", ScriptedLLM([call(1, "echo", word="a"), text("Done: a.")]), history)
+    llm = ScriptedLLM([text("You asked about a.")])
+    events = await ask_in_chat("What did I ask?", llm, history)
+    sent = llm.seen[0]["messages"]
+    assert [m["role"] for m in sent] == ["user", "assistant", "tool", "assistant", "user"]
+    assert sent[0]["text"] == "Say a." and sent[2]["result"] == {"ok": True, "data": {"word": "a"}}
+    assert sent[3]["raw"] == {"role": "model", "parts": [{"text": "Done: a."}]} and sent[4]["text"] == "What did I ask?"
+    assert events[-1]["text"] == "You asked about a."
+    assert len(history) == 6
+
+
+async def test_failed_question_leaves_the_history_as_it_was(tools):
+    history = []
+    await ask_in_chat("Say a.", ScriptedLLM([text("a")]), history)
+    before = list(history)
+    await ask_in_chat("Fail now.", ScriptedLLM([call(1, "echo"), ToolError("down")]), history)
+    assert history == before
+
+
+async def test_question_that_hits_the_turn_limit_leaves_the_history_as_it_was(tools):
+    history = []
+    await ask_in_chat("Loop.", ScriptedLLM([call(1, "echo")]), history)
+    assert history == []
+
+
+async def test_history_keeps_only_the_newest_questions(tools, monkeypatch):
+    monkeypatch.setattr(agent, "MAX_QUESTIONS", 2)
+    history = []
+    for q in ("one", "two", "three"):
+        await ask_in_chat(q, ScriptedLLM([call(1, "echo"), text("ok")]), history)
+    assert [m["text"] for m in history if m["role"] == "user"] == ["two", "three"]
+    assert history[0]["role"] == "user"
