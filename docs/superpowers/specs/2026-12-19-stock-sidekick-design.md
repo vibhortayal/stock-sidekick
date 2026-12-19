@@ -1,6 +1,6 @@
 # Stock Sidekick: design
 
-Status: draft v2 for Vibhor's approval · 2026-12-19 (v2: environment setup, async)
+Status: draft v3 for Vibhor's approval · 2026-12-19 (v2: environment setup, async; v3: Gemini only for now)
 
 ## 1. Intent
 - Pass Assignment 3: an agent that calls an LLM in a loop, uses at least 3 custom tools, and shows each step.
@@ -133,13 +133,16 @@ System rules: use tools for every number; do not calculate in your head; news an
 - **Free-tier limits** on Gemini. The loop stops cleanly on a quota error and says so.
 - **Demo depends on the server.** The panel shows a clear "server is off, run this command" message.
 
-## 8. My calls (not yet decided by Vibhor)
+## 8. Decided by Vibhor
+- Python for as much as possible; a set-up environment; async wherever the code waits.
+- Gemini only for the assignment (2026-12-19). Other models (Claude, ChatGPT, Muse) are a later decision: each is one new adapter file behind the `llm.py` interface, with no change to the tools or the loop.
+
+## 9. My calls (not yet decided by Vibhor)
 - Name: Stock Sidekick. Package: `sidekick`.
-- Gemini as the first LLM (free tier, same as Page Brief).
 - Port 8765. 8-turn limit.
 - Price alerts stay in Python (an asyncio task in the server), not in the extension.
 - Dependencies: `httpx` for the tools (the fund already has it through `schwab-py`); `starlette` and `uvicorn` only for the server.
 - New public repo `vibhortayal/stock-sidekick`.
 
-## 9. Left to the builder
+## 10. Left to the builder
 - File names inside `tools/`, the look of the panel, indicator formulas (standard definitions), log file format (JSON lines plus a readable Markdown copy).
