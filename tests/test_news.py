@@ -49,3 +49,19 @@ async def test_feed_with_doctype_is_refused(fake_http):
 async def test_days_out_of_range(fake_http):
     result = await call_tool("get_stock_news", {"ticker": "NVDA", "days": 31})
     assert "days must be between 1 and 30" in result["error"]
+
+
+def test_a_long_period_keeps_headlines_from_each_day():
+    from sidekick.tools.news import items_for_period, parse_feed
+
+    def item(day, n):
+        return (f"<item><title>Day {day} story {n} - Wire</title><link>https://example.com/{day}/{n}</link>"
+                f"<pubDate>{day:02d} Dec 2026 10:00:00 GMT</pubDate><source>Wire</source></item>")
+
+    feed = "<rss><channel>" + "".join(item(day, n) for day in range(19, 5, -1) for n in range(8)) + "</channel></rss>"
+    items = items_for_period(parse_feed(feed), days=14)
+    assert len(items) <= 30
+    assert len({i["date"] for i in items}) >= 10          # not only the newest 3 days
+    assert max(sum(i["date"] == d for i in items) for d in {i["date"] for i in items}) == 3
+    assert [i["date"] for i in items] == sorted((i["date"] for i in items), reverse=True)
+    assert len(items_for_period(parse_feed(feed), days=1)) == 30
