@@ -6,7 +6,7 @@ Almost all of the code is Python: the tools, the agent loop, the LLM client and 
 
 **Data only, not advice.** The agent gives prices, news, filings and indicators. It gives no buy or sell advice. It has no access to a brokerage or to any account.
 
-![The side panel with the fixed test script](docs/panel-test-script.png)
+![The side panel: a question, its tool calls and results as cards, and a follow-up in the same chat (shown here with the fixed test script)](docs/panel-test-script.png)
 
 ## Try it in 5 minutes
 
