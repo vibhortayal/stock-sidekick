@@ -90,3 +90,19 @@ def test_env_file_is_private_to_the_user(tmp_path):
     run(tmp_path, ["1", ""], ["k"])
     if os.name == "posix":
         assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
+
+
+def test_enter_keeps_a_saved_sec_contact_and_the_question_says_so(tmp_path):
+    (tmp_path / ".env").write_text('SIDEKICK_SEC_USER_AGENT="Ada ada@example.com"\n')
+    code, asked, _ = run(tmp_path, ["1", ""], ["k"])
+    assert 'SIDEKICK_SEC_USER_AGENT="Ada ada@example.com"' in (tmp_path / ".env").read_text()
+    assert "Enter to keep" in asked[-1] and "will not work" not in asked[-1]
+
+
+def test_next_steps_give_the_exact_python_of_this_project(tmp_path):
+    lines = []
+    ask, _ = answers("1", "")
+    ask_secret, _ = answers("k")
+    setup_cmd.run_setup(tmp_path / ".env", ask=ask, ask_secret=ask_secret, check_key=key_ok, out=lines.append)
+    python = ".venv\\Scripts\\python" if os.name == "nt" else ".venv/bin/python"
+    assert any(f"{python} -m sidekick serve" in line for line in lines)

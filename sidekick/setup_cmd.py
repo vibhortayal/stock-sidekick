@@ -73,8 +73,10 @@ def run_setup(path: Path | str = ".env", *, ask=input, ask_secret=getpass.getpas
         out("No key was given. Run setup again when you have one.")
         return 1
 
+    saved = _value(lines, "SIDEKICK_SEC_USER_AGENT")
+    skip = f"or press Enter to keep '{saved}'" if saved else "or press Enter to skip (the filings tool then will not work)"
     contact = _clean(ask("For SEC filings, the SEC asks for your name and email, for example 'Ada Lovelace ada@example.com'.\n"
-                         "Type them, or press Enter to skip (the filings tool then will not work): "))
+                         f"Type them, {skip}: "))
 
     lines = _set(lines, "SIDEKICK_MODEL", model)
     lines = _set(lines, key_name, key)
@@ -90,5 +92,7 @@ def run_setup(path: Path | str = ".env", *, ask=input, ask_secret=getpass.getpas
         out(f"The key did not work: {problem}")
         return 1
     out(f"The {provider.title()} key works. Model: {model}.")
-    out("\nNext: start the server with 'python -m sidekick serve', then load the extension folder in Chrome (see README).")
+    python = ".venv\\Scripts\\python" if os.name == "nt" else ".venv/bin/python"
+    out(f"\nNext: start the server with:  {python} -m sidekick serve")
+    out("Then load the extension folder in Chrome (README, step 4).")
     return 0
