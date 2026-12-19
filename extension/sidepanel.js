@@ -1,14 +1,39 @@
-/* The screen only: it sends the question to the local Python server and draws each event as a card.
+/* The screen only: it sends questions to the local Python server and draws each answer with its steps.
    All text from the server goes in with textContent, because news titles are untrusted web text. */
 (function () {
   'use strict';
 
   const SERVER = 'http://127.0.0.1:8765';
+  const SAVE_KEY = 'sidekick.chat.v1';
+  const STEPS_KEY = 'sidekick.steps';
+  const KEEP_TURNS = 20;
+  const L = window.SidekickLogic;
   const $ = (id) => document.getElementById(id);
-  const chain = $('chain');
-  let events = [];
-  let chatId = crypto.randomUUID();  // one conversation; New chat starts another
-  let busy = false;
+
+  let chatId = crypto.randomUUID();
+  let turns = [];  // {question, events, status: busy|done|error|stopped, error, startedAt, endedAt, open}
+  let controller = null;
+
+  /* ---------- saving: the chat comes back when the panel opens again ---------- */
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+      if (saved && typeof saved.chatId === 'string' && Array.isArray(saved.turns)) {
+        chatId = saved.chatId;
+        turns = saved.turns.map((t) => (t.status === 'busy' ? Object.assign(t, { status: 'stopped' }) : t));
+      }
+      $('steps').checked = localStorage.getItem(STEPS_KEY) !== 'off';
+    } catch (e) { /* no saved chat */ }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ chatId: chatId, turns: turns.slice(-KEEP_TURNS) }));
+    } catch (e) { /* storage full or blocked: the chat still works */ }
+  }
+
+  /* ---------- drawing ---------- */
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -17,112 +42,182 @@
     return node;
   }
 
-  function card(kind, title, name) {
-    const box = el('article', 'card ' + kind);
-    const head = el('h2', '', title + ' ');
-    if (name) head.appendChild(el('span', 'name', name));
-    box.appendChild(head);
-    chain.appendChild(box);
-    box.scrollIntoView({ block: 'nearest' });
+  function inline(parent, items) {
+    for (const i of items) {
+      if (i.t === 'b') parent.appendChild(el('strong', '', i.v));
+      else if (i.t === 'code') parent.appendChild(el('code', '', i.v));
+      else if (i.t === 'a') {
+        const a = el('a', '', i.v);
+        a.href = i.href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        parent.appendChild(a);
+      } else parent.appendChild(document.createTextNode(i.v));
+    }
+    return parent;
+  }
+
+  function formatted(text) {
+    const box = el('div', 'answer');
+    for (const block of L.parseMarkdown(text)) {
+      if (block.type === 'p') box.appendChild(inline(el('p'), block.inline));
+      else if (block.type === 'h') box.appendChild(inline(el('h3'), block.inline));
+      else {
+        const list = el(block.type);
+        for (const item of block.items) {
+          const li = inline(el('li'), item.inline);
+          if (item.children.length) {
+            const sub = el('ul');
+            for (const child of item.children) sub.appendChild(inline(el('li'), child.inline));
+            li.appendChild(sub);
+          }
+          list.appendChild(li);
+        }
+        box.appendChild(list);
+      }
+    }
     return box;
   }
 
-  function jsonBlock(box, value, collapse) {
-    const text = JSON.stringify(value, null, 2);
-    const pre = el('pre', '', text);
-    if (collapse && text.length > 600) {
-      const details = el('details');
-      details.appendChild(el('summary', '', 'Show the full result (' + text.length + ' characters)'));
-      details.appendChild(pre);
-      box.appendChild(el('pre', '', text.slice(0, 400) + '\n…'));
-      box.appendChild(details);
-    } else {
-      box.appendChild(pre);
-    }
+  function json(value) {
+    return el('pre', '', typeof value === 'string' ? value : JSON.stringify(value, null, 2));
   }
 
-  /* Links from tool results (news, filings). Only https links become links. */
-  function linkList(box, result) {
-    const items = result && Array.isArray(result.items) ? result.items : [];
-    const safe = items.filter((i) => i && typeof i.link === 'string' && i.link.startsWith('https://')).slice(0, 10);
-    if (!safe.length) return;
-    const list = el('ul', 'links');
-    for (const item of safe) {
-      const li = el('li');
-      const a = el('a', '', String(item.date || '') + ' ' + String(item.title || item.form || 'link'));
-      a.href = item.link;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      li.appendChild(a);
-      list.appendChild(li);
+  function toolRow(call, result) {
+    const state = !result ? 'busy' : result.ok ? 'ok' : 'failed';
+    const row = el('details', 'tool ' + state);
+    const head = el('summary');
+    head.appendChild(state === 'busy' ? el('span', 'mark spinner') : el('span', 'mark', state === 'ok' ? '✓' : '✗'));
+    head.appendChild(el('span', 'name', call.name));
+    head.appendChild(el('span', 'args', L.argsSummary(call.args)));
+    if (result && result._ms !== undefined) head.appendChild(el('span', 'ms', (result._ms / 1000).toFixed(1) + ' s'));
+    row.appendChild(head);
+    row.appendChild(el('p', 'label', 'Input'));
+    row.appendChild(json(call.args));
+    if (result) {
+      row.appendChild(el('p', 'label', result.ok ? 'Result' : 'Error'));
+      row.appendChild(json(result.result));
     }
-    box.appendChild(list);
+    return row;
   }
 
-  function draw(e) {
-    if (e.type === 'question') {
-      card('question', 'You').appendChild(el('p', '', e.text));
-    } else if (e.type === 'llm_reply') {
-      const asked = e.tool_calls.map((c) => c.name).join(', ');
-      const box = card('llm', 'Turn ' + e.turn + ' · LLM', asked ? 'asks for: ' + asked : 'answers');
-      if (e.text) box.appendChild(el('p', '', e.text));
-    } else if (e.type === 'tool_call') {
-      jsonBlock(card('call', 'Turn ' + e.turn + ' · Tool call', e.name), e.args, false);
-    } else if (e.type === 'tool_result') {
-      const box = card('result' + (e.ok ? '' : ' failed'), 'Turn ' + e.turn + ' · Tool result' + (e.ok ? '' : ' (error)'), e.name);
-      jsonBlock(box, e.result, true);
-      if (e.ok) linkList(box, e.result);
-    } else if (e.type === 'final') {
-      card('answer', 'Answer').appendChild(el('p', '', e.text));
-    } else if (e.type === 'error') {
-      card('error', 'Error').appendChild(el('p', '', e.message));
-    }
-  }
+  function stepsBlock(turn) {
+    const busy = turn.status === 'busy';
+    const box = el('details', 'steps');
+    box.open = turn.open !== undefined ? turn.open : $('steps').checked;
+    box.addEventListener('toggle', () => { turn.open = box.open; save(); });
+    const head = el('summary');
+    if (busy) head.appendChild(el('span', 'spinner'));
+    let line = L.statusText(turn.events, busy);
+    if (turn.endedAt && turn.startedAt) line += ' · ' + ((turn.endedAt - turn.startedAt) / 1000).toFixed(0) + ' s';
+    head.appendChild(el('span', '', line));
+    box.appendChild(head);
 
-  function toMarkdown() {
-    const out = ['# Stock Sidekick conversation', ''];
-    const block = (v) => '```json\n' + JSON.stringify(v, null, 2) + '\n```';
-    for (const e of events) {
-      if (e.type === 'question') {
-        out.push('## Question', '', e.text, '', '## Steps', '');
-      } else if (e.type === 'llm_reply') {
-        const asked = e.tool_calls.map((c) => c.name).join(', ') || 'no tool';
-        out.push('### Turn ' + e.turn + ': LLM reply (asks for: ' + asked + ')', '', e.text || '_(no text)_', '');
+    const body = el('div', 'body');
+    const results = {};
+    for (const e of turn.events) if (e.type === 'tool_result') results[e.id] = e;
+    for (const e of turn.events) {
+      if (e.type === 'llm_reply' && e.tool_calls.length) {
+        if (e.text) body.appendChild(el('p', 'note', e.text));
       } else if (e.type === 'tool_call') {
-        out.push('**Tool call: `' + e.name + '`**', '', block(e.args), '');
-      } else if (e.type === 'tool_result') {
-        out.push('**Tool result: `' + e.name + '` (' + (e.ok ? 'ok' : 'error') + ')**', '', block(e.result), '');
-      } else if (e.type === 'final') {
-        out.push('## Answer', '', e.text, '');
-      } else if (e.type === 'error') {
-        out.push('## Error', '', e.message, '');
+        body.appendChild(toolRow(e, results[e.id]));
       }
     }
-    return out.join('\n');
+    box.appendChild(body);
+    return box;
+  }
+
+  function finalText(turn) {
+    const final = turn.events.find((e) => e.type === 'final');
+    return final ? final.text : '';
+  }
+
+  function drawTurn(turn) {
+    const box = el('article', 'turn');
+    box.appendChild(el('p', 'question', turn.question));
+    if (turn.events.length || turn.status === 'busy') box.appendChild(stepsBlock(turn));
+
+    const answer = finalText(turn);
+    if (answer) {
+      box.appendChild(formatted(answer));
+      const sources = L.collectSources(turn.events, 5);
+      if (sources.length) {
+        const list = el('details', 'sources');
+        list.appendChild(el('summary', '', 'Sources (' + sources.length + ')'));
+        const ul = el('ul');
+        for (const s of sources) {
+          const a = el('a', '', (s.date ? s.date + ' · ' : '') + s.title);
+          a.href = s.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          ul.appendChild(el('li')).appendChild(a);
+        }
+        list.appendChild(ul);
+        box.appendChild(list);
+      }
+      const actions = el('div', 'actions');
+      const copy = el('button', 'quiet', 'Copy');
+      copy.type = 'button';
+      copy.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(answer);
+        copy.textContent = 'Copied';
+        setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+      });
+      actions.appendChild(copy);
+      box.appendChild(actions);
+    } else if (turn.status === 'error') {
+      box.appendChild(el('p', 'error', turn.error || 'Something went wrong.'));
+      const retry = el('button', 'quiet', 'Try again');
+      retry.type = 'button';
+      retry.addEventListener('click', () => ask(turn.question));
+      box.appendChild(retry);
+    } else if (turn.status === 'stopped') {
+      box.appendChild(el('p', 'stopped', 'Stopped.'));
+    }
+    return box;
+  }
+
+  function drawAll() {
+    $('welcome').hidden = turns.length > 0;
+    $('turns').replaceChildren(...turns.map(drawTurn));
+  }
+
+  function redraw(turn) {
+    const index = turns.indexOf(turn);
+    const node = $('turns').children[index];
+    const chat = $('chat');
+    const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+    if (node) node.replaceWith(drawTurn(turn));
+    else $('turns').appendChild(drawTurn(turn));
+    if (atBottom) chat.scrollTop = chat.scrollHeight;
+  }
+
+  /* ---------- asking ---------- */
+
+  function setBusy(busy) {
+    $('ask').hidden = busy;
+    $('stop').hidden = !busy;
+    $('new-chat').disabled = busy;
   }
 
   async function ask(text) {
-    if (busy) return;
-    busy = true;
-    const asked = { type: 'question', text: text };
-    events.push(asked);
-    draw(asked);
+    if (controller) return;
+    const turn = { question: text, events: [], status: 'busy', startedAt: Date.now() };
+    turns.push(turn);
+    $('welcome').hidden = true;
     $('question').value = '';
-    $('ask').disabled = true;
-    $('new-chat').disabled = true;
-    $('copy').disabled = true;
-    $('ask').textContent = 'Working…';
+    redraw(turn);
+    $('chat').scrollTop = $('chat').scrollHeight;
+    controller = new AbortController();
+    setBusy(true);
+    const calledAt = {};
     try {
       const response = await fetch(SERVER + '/ask', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ question: text, chat_id: chatId })
+        body: JSON.stringify({ question: text, chat_id: chatId }),
+        signal: controller.signal
       });
       if (!response.ok) {
         let message = 'The server refused the question (HTTP ' + response.status + ').';
         try { message = (await response.json()).error || message; } catch (e) { /* keep the default */ }
-        draw({ type: 'error', message: message });
-        return;
+        throw new Error(message);
       }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -137,33 +232,47 @@
           buffer = buffer.slice(cut + 2);
           if (!line.startsWith('data: ')) continue;
           const event = JSON.parse(line.slice(6));
-          events.push(event);
-          draw(event);
+          if (event.type === 'tool_call') calledAt[event.id] = Date.now();
+          if (event.type === 'tool_result' && calledAt[event.id]) event._ms = Date.now() - calledAt[event.id];
+          if (event.type === 'error') { turn.status = 'error'; turn.error = event.message; }
+          turn.events.push(event);
+          redraw(turn);
         }
       }
+      if (turn.status === 'busy') turn.status = finalText(turn) ? 'done' : 'error';
+      if (turn.status === 'error' && !turn.error) turn.error = 'The answer stopped early. Try again.';
     } catch (e) {
-      draw({ type: 'error', message: 'The server is off or the connection broke. Run: python -m sidekick serve' });
+      if (e.name === 'AbortError') turn.status = 'stopped';
+      else {
+        turn.status = 'error';
+        turn.error = e instanceof TypeError ? 'The server is off or the connection broke.' : e.message;
+      }
     } finally {
-      busy = false;
-      $('ask').disabled = false;
-      $('ask').textContent = 'Ask';
-      $('new-chat').disabled = false;
-      $('copy').disabled = events.length === 0;
+      turn.endedAt = Date.now();
+      controller = null;
+      setBusy(false);
+      redraw(turn);
+      save();
+      $('question').focus();
     }
   }
 
+  /* ---------- server status ---------- */
+
   async function checkServer() {
-    const status = $('status');
     try {
       const health = await (await fetch(SERVER + '/health')).json();
-      status.className = 'status on';
-      const model = health.model ? 'model ' + health.model : 'no model set';
-      $('status-text').textContent = 'Server is on · ' + model + (health.key ? '' : ' · no API key');
+      $('status').className = 'status on';
+      $('status-text').textContent = (health.model || 'no model set') + (health.key ? '' : ' · no API key');
+      $('offline').hidden = true;
     } catch (e) {
-      status.className = 'status off';
-      $('status-text').textContent = 'Server is off. Run: python -m sidekick serve';
+      $('status').className = 'status';
+      $('status-text').textContent = 'Server off';
+      $('offline').hidden = false;
     }
   }
+
+  /* ---------- controls ---------- */
 
   $('ask-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -171,24 +280,38 @@
     if (text) ask(text);
   });
   $('question').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('ask-form').requestSubmit();
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;  // the Enter that confirms Japanese, Chinese or Korean input
+      $('ask-form').requestSubmit();
+    }
   });
-  for (const button of document.querySelectorAll('.example')) {
-    button.addEventListener('click', () => { $('question').value = button.textContent; $('question').focus(); });
+  $('stop').addEventListener('click', () => { if (controller) controller.abort(); });
+  for (const button of document.querySelectorAll('.suggestion')) {
+    button.addEventListener('click', () => ask(button.textContent));
   }
+  $('steps').addEventListener('change', () => {
+    try { localStorage.setItem(STEPS_KEY, $('steps').checked ? 'on' : 'off'); } catch (e) { /* ignore */ }
+    for (const t of turns) delete t.open;  // the switch sets every answer's steps
+    drawAll();
+    save();
+  });
   $('new-chat').addEventListener('click', () => {
     chatId = crypto.randomUUID();
-    events = [];
-    chain.replaceChildren();
-    $('copy').disabled = true;
+    turns = [];
+    save();
+    drawAll();
     $('question').focus();
   });
-  $('copy').addEventListener('click', async () => {
-    await navigator.clipboard.writeText(toMarkdown());
-    $('copy').textContent = 'Copied';
-    setTimeout(() => { $('copy').textContent = 'Copy log'; }, 1500);
+  $('copy-command').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('command').textContent);
+    $('copy-command').textContent = 'Copied';
+    setTimeout(() => { $('copy-command').textContent = 'Copy'; }, 1500);
   });
 
+  load();
+  drawAll();
+  $('chat').scrollTop = $('chat').scrollHeight;
   checkServer();
   setInterval(checkServer, 5000);
 })();

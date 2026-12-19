@@ -42,36 +42,39 @@ async def run(question: str, llm: LLM, *, log=None, history: list[dict] | None =
     start = len(messages)
     messages.append({"role": "user", "text": question})
     used: list[str] = []
-    for turn in range(1, MAX_TURNS + 1):
-        try:
-            reply = await llm.complete(SYSTEM_PROMPT, messages, list(registry.TOOLS.values()))
-        except ToolError as e:
+    kept = False  # True once the question ends with an answer; otherwise the history goes back as it was
+    try:
+        for turn in range(1, MAX_TURNS + 1):
+            try:
+                reply = await llm.complete(SYSTEM_PROMPT, messages, list(registry.TOOLS.values()))
+            except ToolError as e:
+                yield emit({"type": "error", "turn": turn, "message": str(e)})
+                return
+            except Exception as e:  # no detail: a traceback can hold a secret
+                yield emit({"type": "error", "turn": turn, "message": f"The LLM call failed ({type(e).__name__})."})
+                return
+            calls = [{"id": c.id, "name": c.name, "args": c.args} for c in reply.tool_calls]
+            yield emit({"type": "llm_reply", "turn": turn, "text": reply.text, "tool_calls": calls})
+            if not calls:
+                text = reply.text or "The model gave an empty answer. Ask the question again in another way."
+                messages.append({"role": "assistant", "text": reply.text, "tool_calls": [], "raw": reply.raw})
+                _keep_newest(messages)
+                kept = True
+                yield emit({"type": "final", "turn": turn, "text": text})
+                return
+            messages.append({"role": "assistant", "text": reply.text, "tool_calls": reply.tool_calls, "raw": reply.raw})
+            for c in calls:
+                yield emit({"type": "tool_call", "turn": turn, **c})
+            results = await asyncio.gather(*(registry.call_tool(c["name"], c["args"]) for c in calls))
+            for c, result in zip(calls, results):
+                messages.append({"role": "tool", "id": c["id"], "name": c["name"], "result": result})
+                if result["ok"]:
+                    used.append(c["name"])
+                yield emit({"type": "tool_result", "turn": turn, "id": c["id"], "name": c["name"], "ok": result["ok"],
+                            "result": result["data"] if result["ok"] else result["error"]})
+        found = ", ".join(dict.fromkeys(used)) or "none"
+        yield emit({"type": "final", "turn": MAX_TURNS, "text": f"I reached the limit of {MAX_TURNS} steps before I had a complete answer. "
+                    f"Tools that gave data: {found}. See the tool results above, or ask a smaller question."})
+    finally:
+        if not kept:
             del messages[start:]
-            yield emit({"type": "error", "turn": turn, "message": str(e)})
-            return
-        except Exception as e:  # no detail: a traceback can hold a secret
-            del messages[start:]
-            yield emit({"type": "error", "turn": turn, "message": f"The LLM call failed ({type(e).__name__})."})
-            return
-        calls = [{"id": c.id, "name": c.name, "args": c.args} for c in reply.tool_calls]
-        yield emit({"type": "llm_reply", "turn": turn, "text": reply.text, "tool_calls": calls})
-        if not calls:
-            text = reply.text or "The model gave an empty answer. Ask the question again in another way."
-            messages.append({"role": "assistant", "text": reply.text, "tool_calls": [], "raw": reply.raw})
-            _keep_newest(messages)
-            yield emit({"type": "final", "turn": turn, "text": text})
-            return
-        messages.append({"role": "assistant", "text": reply.text, "tool_calls": reply.tool_calls, "raw": reply.raw})
-        for c in calls:
-            yield emit({"type": "tool_call", "turn": turn, **c})
-        results = await asyncio.gather(*(registry.call_tool(c["name"], c["args"]) for c in calls))
-        for c, result in zip(calls, results):
-            messages.append({"role": "tool", "id": c["id"], "name": c["name"], "result": result})
-            if result["ok"]:
-                used.append(c["name"])
-            yield emit({"type": "tool_result", "turn": turn, "id": c["id"], "name": c["name"], "ok": result["ok"],
-                        "result": result["data"] if result["ok"] else result["error"]})
-    del messages[start:]
-    found = ", ".join(dict.fromkeys(used)) or "none"
-    yield emit({"type": "final", "turn": MAX_TURNS, "text": f"I reached the limit of {MAX_TURNS} steps before I had a complete answer. "
-                f"Tools that gave data: {found}. See the tool results above, or ask a smaller question."})

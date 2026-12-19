@@ -15,7 +15,7 @@ def test_manifest_has_exactly_the_needed_permissions():
 
 def test_every_file_the_manifest_and_page_name_exists():
     manifest = json.loads((EXT / "manifest.json").read_text())
-    for name in ["background.js", "sidepanel.html", "sidepanel.css", "sidepanel.js", *manifest["icons"].values()]:
+    for name in ["background.js", "sidepanel.html", "sidepanel.css", "sidepanel.js", "logic.js", *manifest["icons"].values()]:
         assert (EXT / name).is_file(), name
 
 
@@ -28,10 +28,10 @@ def test_no_unsafe_page_writes_and_no_llm_calls_in_the_extension():
             assert banned not in text, f"{banned} in {path.name}"
 
 
-def test_page_has_no_inline_script():
+def test_page_has_no_inline_script_and_loads_the_logic_first():
     html = (EXT / "sidepanel.html").read_text()
-    assert "<script src=\"sidepanel.js\"></script>" in html
-    assert html.count("<script") == 1 and "onclick=" not in html
+    assert html.count("<script") == 2 and "onclick=" not in html
+    assert html.index('<script src="logic.js"></script>') < html.index('<script src="sidepanel.js"></script>')
 
 
 def test_panel_keeps_a_conversation_and_can_start_a_new_one():
@@ -39,4 +39,31 @@ def test_panel_keeps_a_conversation_and_can_start_a_new_one():
     js = (EXT / "sidepanel.js").read_text()
     assert 'id="new-chat"' in html
     assert "chat_id: chatId" in js and "crypto.randomUUID()" in js
-    assert js.count("chain.replaceChildren()") == 1  # only New chat clears the cards
+    assert "localStorage" in js  # the chat comes back when the panel opens again
+
+
+def test_panel_has_a_steps_switch_stop_and_a_composer_at_the_bottom():
+    html = (EXT / "sidepanel.html").read_text()
+    js = (EXT / "sidepanel.js").read_text()
+    assert 'id="steps"' in html and 'role="switch"' in html
+    assert 'id="stop"' in html and "AbortController" in js
+    assert html.index('id="chat"') < html.index('id="ask-form"')
+
+
+def test_enter_sends_but_not_while_composing_with_an_input_method():
+    js = (EXT / "sidepanel.js").read_text()
+    assert "isComposing" in js and "keyCode === 229" in js and "shiftKey" in js
+
+
+def test_logic_unit_tests_pass_in_node():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        import pytest
+
+        pytest.skip("Node is not installed")
+    tests = sorted(str(p) for p in (EXT.parent / "tests" / "js").glob("*.test.js"))
+    result = subprocess.run([node, "--test", *tests], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout[-2000:]
