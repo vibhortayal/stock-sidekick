@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 import sys
 
 from sidekick import agent, http, llm
@@ -61,7 +62,8 @@ async def _ask(question: str) -> int:
 
 async def _models() -> int:
     try:
-        for name in await llm.list_models(await llm.load_key()):
+        provider = llm.provider_for(os.environ.get("SIDEKICK_MODEL", ""))
+        for name in await llm.list_models(await llm.load_key(provider), provider=provider):
             print(name)
         return 0
     except ToolError as e:

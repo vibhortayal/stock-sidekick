@@ -1,4 +1,4 @@
-"""The LLM interface and the Gemini client. A new model is one new class with the same complete() method."""
+"""The LLM interface, the Gemini client and the model choice. A new model is one new class with the same complete() method."""
 
 import asyncio
 import os
@@ -12,6 +12,7 @@ from sidekick.tools.registry import Tool
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT = "stock-sidekick", "gemini-api-key"
+KEYS = {"gemini": (KEYCHAIN_ACCOUNT, "GEMINI_API_KEY", "Gemini"), "muse": ("muse-api-key", "MUSE_API_KEY", "Muse")}
 RETRY_WAITS = (2, 6)  # seconds before the second and the third try
 BUSY = {500, 502, 503, 504}
 SCHEMA_KEYS = {"type", "properties", "required", "description", "enum", "items", "minimum", "maximum", "minItems", "maxItems"}
@@ -38,6 +39,29 @@ class LLM(Protocol):
     model: str
 
     async def complete(self, system: str, messages: list[dict], tools: list[Tool]) -> LLMReply: ...
+
+
+def provider_for(model: str) -> str:
+    return "muse" if model.lower().startswith("muse") else "gemini"
+
+
+async def post_with_retries(client: httpx.AsyncClient, url: str, name: str, **kwargs) -> httpx.Response:
+    """POST, with two more tries when the model is busy or the network fails."""
+    response = None
+    for wait in (*RETRY_WAITS, None):
+        try:
+            response = await client.post(url, **kwargs)
+        except httpx.HTTPError:
+            response = None
+        if response is not None and response.status_code not in BUSY:
+            return response
+        if wait is not None:
+            await asyncio.sleep(wait)
+    tries = len(RETRY_WAITS) + 1
+    if response is None:
+        raise ToolError(f"{name} did not answer after {tries} tries.", "Check the network, or set SIDEKICK_MODEL to another model.")
+    raise ToolError(f"{name} is busy (HTTP {response.status_code}) after {tries} tries.",
+                    "Wait a minute, or set SIDEKICK_MODEL to another model.")
 
 
 def _gemini_schema(schema: dict) -> dict:
@@ -86,23 +110,8 @@ class GeminiLLM:
         if tools:
             body["tools"] = [{"functionDeclarations": [
                 {"name": t.name, "description": t.description, "parameters": _gemini_schema(t.parameters)} for t in tools]}]
-        response = None
-        for wait in (*RETRY_WAITS, None):  # a busy or slow model gets two more tries
-            try:
-                response = await self._client.post(f"{BASE}/models/{self.model}:generateContent", json=body,
-                                                   headers={"x-goog-api-key": self._key}, timeout=90.0)
-            except httpx.HTTPError:
-                response = None
-            if response is not None and response.status_code not in BUSY:
-                break
-            if wait is not None:
-                await asyncio.sleep(wait)
-        tries = len(RETRY_WAITS) + 1
-        if response is None:
-            raise ToolError(f"Gemini did not answer after {tries} tries.", "Check the network, or set SIDEKICK_MODEL to another model.")
-        if response.status_code in BUSY:
-            raise ToolError(f"Gemini is busy (HTTP {response.status_code}) after {tries} tries.",
-                            "Wait a minute, or set SIDEKICK_MODEL to another model.")
+        response = await post_with_retries(self._client, f"{BASE}/models/{self.model}:generateContent", "Gemini",
+                                           json=body, headers={"x-goog-api-key": self._key}, timeout=90.0)
         if response.status_code == 429:
             raise ToolError("Gemini quota reached.", "Wait a minute or pick another model.")
         if not response.is_success:
@@ -128,7 +137,10 @@ class GeminiLLM:
         return message.replace(self._key, "[key removed]")[:300]
 
 
-async def list_models(api_key: str, *, client: httpx.AsyncClient | None = None) -> list[str]:
+async def list_models(api_key: str, *, provider: str = "gemini", client: httpx.AsyncClient | None = None) -> list[str]:
+    if provider == "muse":
+        from sidekick.llm_muse import list_muse_models
+        return await list_muse_models(api_key, client=client)
     own = client is None
     client = client or httpx.AsyncClient()
     try:
@@ -142,11 +154,11 @@ async def list_models(api_key: str, *, client: httpx.AsyncClient | None = None) 
             await client.aclose()
 
 
-async def _keychain() -> str | None:
+async def _keychain(account: str = KEYCHAIN_ACCOUNT) -> str | None:
     """Read the key from the macOS Keychain. None when there is no Keychain or no entry."""
     try:
         process = await asyncio.create_subprocess_exec(
-            "security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w",
+            "security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     except OSError:
         return None
@@ -154,13 +166,15 @@ async def _keychain() -> str | None:
     return out.decode().strip() or None if process.returncode == 0 else None
 
 
-async def load_key() -> str:
-    key = await _keychain() or os.environ.get("GEMINI_API_KEY", "").strip()
+async def load_key(provider: str = "gemini") -> str:
+    """The key from the Keychain, else from the environment (or .env)."""
+    account, env, name = KEYS[provider]
+    key = (await _keychain() if provider == "gemini" else await _keychain(account)) or os.environ.get(env, "").strip()
     if not key:
         raise ToolError(
-            "No Gemini API key was found.",
-            f"On a Mac run: security add-generic-password -s {KEYCHAIN_SERVICE} -a {KEYCHAIN_ACCOUNT} -w "
-            "(it asks for the key). Or set the GEMINI_API_KEY environment variable.")
+            f"No {name} API key was found.",
+            f"Add {env}=\"...\" to the .env file, or on a Mac run: "
+            f"security add-generic-password -s {KEYCHAIN_SERVICE} -a {account} -w (it asks for the key).")
     return key
 
 
@@ -182,11 +196,15 @@ class FakeLLM:
 
 
 async def make_llm() -> LLM:
-    """The LLM from the settings: SIDEKICK_FAKE_LLM=1, or Gemini with SIDEKICK_MODEL and the stored key."""
+    """The LLM from the settings: SIDEKICK_FAKE_LLM=1, or the client for SIDEKICK_MODEL with its stored key."""
     if os.environ.get("SIDEKICK_FAKE_LLM") == "1":
         return FakeLLM()
-    key = await load_key()
     model = os.environ.get("SIDEKICK_MODEL", "").strip()
+    provider = provider_for(model)
+    key = await load_key(provider)
     if not model:
         raise ToolError("No model is set.", "Set SIDEKICK_MODEL to a model name. To see the names, run: python -m sidekick models")
+    if provider == "muse":
+        from sidekick.llm_muse import MuseLLM
+        return MuseLLM(key, model)
     return GeminiLLM(key, model)

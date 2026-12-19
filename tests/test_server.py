@@ -135,3 +135,18 @@ def test_health_does_not_read_the_keychain_on_every_poll(client, monkeypatch):
     for _ in range(3):
         assert client.get("/health").json()["key"] is True
     assert len(reads) == 1
+
+
+def test_health_looks_for_the_key_of_the_model_provider(client, monkeypatch):
+    from sidekick import llm
+
+    async def missing(account=llm.KEYCHAIN_ACCOUNT):
+        return None
+
+    monkeypatch.setattr(llm, "_keychain", missing)
+    monkeypatch.setattr(server, "_key_seen", None)
+    monkeypatch.delenv("SIDEKICK_FAKE_LLM", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("SIDEKICK_MODEL", "muse-spark-1.3")
+    monkeypatch.setenv("MUSE_API_KEY", "k")
+    assert client.get("/health").json()["key"] is True

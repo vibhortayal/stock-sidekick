@@ -62,7 +62,7 @@ async def health(request: Request) -> JSONResponse:
     global _key_seen
     if not _key_seen:
         try:
-            await llm.load_key()
+            await llm.load_key(llm.provider_for(os.environ.get("SIDEKICK_MODEL", "")))
             _key_seen = True
         except ToolError:
             _key_seen = False

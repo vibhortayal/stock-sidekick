@@ -76,3 +76,21 @@ async def test_make_llm_needs_a_model_name(monkeypatch):
     with pytest.raises(ToolError) as e:
         await llm.make_llm()
     assert "SIDEKICK_MODEL" in str(e.value) and "python -m sidekick models" in str(e.value)
+
+
+def test_models_command_lists_the_models_of_the_set_provider(monkeypatch, capsys):
+    seen = []
+
+    async def key(provider="gemini"):
+        seen.append(provider)
+        return "k"
+
+    async def models(api_key, *, provider="gemini", client=None):
+        seen.append(provider)
+        return ["muse-spark-1.3"]
+
+    monkeypatch.setenv("SIDEKICK_MODEL", "muse-spark-1.3")
+    monkeypatch.setattr(llm, "load_key", key)
+    monkeypatch.setattr(llm, "list_models", models)
+    assert cli.main(["models"]) == 0
+    assert seen == ["muse", "muse"] and "muse-spark-1.3" in capsys.readouterr().out
