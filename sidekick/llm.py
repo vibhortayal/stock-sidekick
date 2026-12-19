@@ -1,0 +1,144 @@
+"""The LLM interface and the Gemini client. A new model is one new class with the same complete() method."""
+
+import asyncio
+import os
+from dataclasses import dataclass
+from typing import Protocol
+
+import httpx
+
+from sidekick.errors import ToolError
+from sidekick.tools.registry import Tool
+
+BASE = "https://generativelanguage.googleapis.com/v1beta"
+KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT = "stock-sidekick", "gemini-api-key"
+SCHEMA_KEYS = {"type", "properties", "required", "description", "enum", "items", "minimum", "maximum", "minItems", "maxItems"}
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    args: dict
+
+
+@dataclass
+class LLMReply:
+    text: str
+    tool_calls: list[ToolCall]
+    raw: dict  # the model's own content, sent back unchanged in the next request
+
+
+class LLM(Protocol):
+    """Messages are neutral dicts: {"role": "user", "text"}, {"role": "assistant", "text", "tool_calls", "raw"},
+    {"role": "tool", "id", "name", "result"}."""
+
+    model: str
+
+    async def complete(self, system: str, messages: list[dict], tools: list[Tool]) -> LLMReply: ...
+
+
+def _gemini_schema(schema: dict) -> dict:
+    """Gemini accepts only a part of JSON Schema. Our own validator still checks the full schema."""
+    out = {k: v for k, v in schema.items() if k in SCHEMA_KEYS}
+    if "properties" in out:
+        out["properties"] = {name: _gemini_schema(spec) for name, spec in out["properties"].items()}
+    if "items" in out:
+        out["items"] = _gemini_schema(out["items"])
+    return out
+
+
+def _contents(messages: list[dict]) -> list[dict]:
+    contents = []
+    for message in messages:
+        if message["role"] == "user":
+            contents.append({"role": "user", "parts": [{"text": message["text"]}]})
+        elif message["role"] == "assistant":
+            contents.append(message["raw"])
+        else:  # tool results of one reply go together in one user content, in call order
+            part = {"functionResponse": {"name": message["name"], "response": message["result"]}}
+            if contents and contents[-1]["role"] == "user" and "functionResponse" in contents[-1]["parts"][0]:
+                contents[-1]["parts"].append(part)
+            else:
+                contents.append({"role": "user", "parts": [part]})
+    return contents
+
+
+class GeminiLLM:
+    def __init__(self, api_key: str, model: str, *, client: httpx.AsyncClient | None = None):
+        self._key = api_key
+        self.model = model
+        self._client = client or httpx.AsyncClient()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def complete(self, system: str, messages: list[dict], tools: list[Tool]) -> LLMReply:
+        body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": _contents(messages)}
+        if tools:
+            body["tools"] = [{"functionDeclarations": [
+                {"name": t.name, "description": t.description, "parameters": _gemini_schema(t.parameters)} for t in tools]}]
+        try:
+            response = await self._client.post(f"{BASE}/models/{self.model}:generateContent", json=body,
+                                               headers={"x-goog-api-key": self._key}, timeout=60.0)
+        except httpx.HTTPError:
+            raise ToolError("Gemini did not answer.", "Check the network and try again.") from None
+        if response.status_code == 429:
+            raise ToolError("Gemini quota reached.", "Wait a minute or pick another model.")
+        if not response.is_success:
+            raise ToolError(f"Gemini refused the request (HTTP {response.status_code}): {self._api_message(response)}")
+        data = response.json()
+        candidates = data.get("candidates") or []
+        if not candidates or "content" not in candidates[0]:
+            reason = (data.get("promptFeedback") or {}).get("blockReason") or (candidates[0].get("finishReason") if candidates else "no candidate")
+            raise ToolError(f"Gemini gave no reply ({reason}).", "Ask the question in another way.")
+        raw = candidates[0]["content"]
+        raw.setdefault("role", "model")
+        parts = raw.get("parts") or []
+        text = "".join(p["text"] for p in parts if "text" in p and not p.get("thought")).strip()
+        calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        tool_calls = [ToolCall(c.get("id") or f"call_{i}", c["name"], dict(c.get("args") or {})) for i, c in enumerate(calls, 1)]
+        return LLMReply(text, tool_calls, raw)
+
+    def _api_message(self, response: httpx.Response) -> str:
+        try:
+            message = str(response.json()["error"]["message"])
+        except (ValueError, KeyError, TypeError):
+            message = "no detail"
+        return message.replace(self._key, "[key removed]")[:300]
+
+
+async def list_models(api_key: str, *, client: httpx.AsyncClient | None = None) -> list[str]:
+    own = client is None
+    client = client or httpx.AsyncClient()
+    try:
+        response = await client.get(f"{BASE}/models", params={"pageSize": 1000}, headers={"x-goog-api-key": api_key}, timeout=30.0)
+        if not response.is_success:
+            raise ToolError(f"Gemini refused the model list (HTTP {response.status_code}).", "Check the API key.")
+        return [m["name"].removeprefix("models/") for m in response.json().get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", [])]
+    finally:
+        if own:
+            await client.aclose()
+
+
+async def _keychain() -> str | None:
+    """Read the key from the macOS Keychain. None when there is no Keychain or no entry."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    except OSError:
+        return None
+    out, _ = await process.communicate()
+    return out.decode().strip() or None if process.returncode == 0 else None
+
+
+async def load_key() -> str:
+    key = await _keychain() or os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise ToolError(
+            "No Gemini API key was found.",
+            f"On a Mac run: security add-generic-password -s {KEYCHAIN_SERVICE} -a {KEYCHAIN_ACCOUNT} -w "
+            "(it asks for the key). Or set the GEMINI_API_KEY environment variable.")
+    return key
