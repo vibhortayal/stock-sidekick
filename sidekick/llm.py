@@ -50,17 +50,23 @@ def _gemini_schema(schema: dict) -> dict:
 
 def _contents(messages: list[dict]) -> list[dict]:
     contents = []
+    call_ids: list = []  # ids Gemini gave for the function calls of the newest model content
     for message in messages:
         if message["role"] == "user":
             contents.append({"role": "user", "parts": [{"text": message["text"]}]})
         elif message["role"] == "assistant":
             contents.append(message["raw"])
+            call_ids = [p["functionCall"].get("id") for p in message["raw"].get("parts", []) if "functionCall" in p]
         else:  # tool results of one reply go together in one user content, in call order
-            part = {"functionResponse": {"name": message["name"], "response": message["result"]}}
+            response = {"name": message["name"], "response": message["result"]}
             if contents and contents[-1]["role"] == "user" and "functionResponse" in contents[-1]["parts"][0]:
-                contents[-1]["parts"].append(part)
+                parts = contents[-1]["parts"]
             else:
-                contents.append({"role": "user", "parts": [part]})
+                parts = []
+                contents.append({"role": "user", "parts": parts})
+            if len(parts) < len(call_ids) and call_ids[len(parts)]:
+                response = {"id": call_ids[len(parts)], **response}
+            parts.append({"functionResponse": response})
     return contents
 
 

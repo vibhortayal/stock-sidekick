@@ -152,3 +152,19 @@ async def test_list_models_keeps_models_that_can_generate_content():
     ]}
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
     assert await llm.list_models(KEY, client=client) == ["gemini-a"]
+
+
+async def test_function_response_carries_the_call_id_when_gemini_gave_one():
+    seen = []
+    model = gemini([(200, fixture("gemini_text.json"))], seen)
+    raw = {"role": "model", "parts": [{"functionCall": {"id": "fc_9", "name": "a", "args": {}}}, {"functionCall": {"name": "b", "args": {}}}]}
+    messages = [
+        {"role": "user", "text": "q"},
+        {"role": "assistant", "text": "", "tool_calls": [], "raw": raw},
+        {"role": "tool", "id": "fc_9", "name": "a", "result": {"ok": True}},
+        {"role": "tool", "id": "call_2", "name": "b", "result": {"ok": True}},
+    ]
+    await model.complete("s", messages, [])
+    parts = json.loads(seen[0].content)["contents"][2]["parts"]
+    assert parts[0]["functionResponse"] == {"id": "fc_9", "name": "a", "response": {"ok": True}}
+    assert "id" not in parts[1]["functionResponse"]

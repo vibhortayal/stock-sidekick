@@ -55,12 +55,18 @@ class LocalOnly:
         await self.app(scope, receive, send_with_cors)
 
 
+_key_seen: bool | None = None  # the panel polls /health; read the Keychain once, not on every poll
+
+
 async def health(request: Request) -> JSONResponse:
-    try:
-        await llm.load_key()
-        key = True
-    except ToolError:
-        key = os.environ.get("SIDEKICK_FAKE_LLM") == "1"
+    global _key_seen
+    if not _key_seen:
+        try:
+            await llm.load_key()
+            _key_seen = True
+        except ToolError:
+            _key_seen = False
+    key = bool(_key_seen) or os.environ.get("SIDEKICK_FAKE_LLM") == "1"
     return JSONResponse({"ok": True, "model": os.environ.get("SIDEKICK_MODEL") or None, "key": key})
 
 

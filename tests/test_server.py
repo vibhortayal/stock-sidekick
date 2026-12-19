@@ -119,3 +119,19 @@ def test_llm_setup_failure_is_an_error_event(client):
     client.app.state.llm_factory = broken
     events = events_of(client.post("/ask", json={"question": "q"}))
     assert events == [{"type": "error", "turn": 0, "message": "No Gemini API key was found. Set GEMINI_API_KEY."}]
+
+
+def test_health_does_not_read_the_keychain_on_every_poll(client, monkeypatch):
+    from sidekick import llm
+
+    reads = []
+
+    async def found():
+        reads.append(1)
+        return "k"
+
+    monkeypatch.setattr(llm, "_keychain", found)
+    monkeypatch.setattr(server, "_key_seen", None)
+    for _ in range(3):
+        assert client.get("/health").json()["key"] is True
+    assert len(reads) == 1
