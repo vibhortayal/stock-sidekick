@@ -77,3 +77,8 @@ def test_a_finished_answer_is_shown_from_its_question():
 def test_long_commands_wrap_instead_of_scrolling_sideways():
     css = (EXT / "sidepanel.css").read_text()
     assert "overflow-x: hidden" in css and ".command code" in css
+
+
+def test_header_moves_the_status_to_its_own_row_on_a_narrow_panel():
+    css = (EXT / "sidepanel.css").read_text()
+    assert "@media (max-width: 420px)" in css and "flex-wrap: wrap" in css

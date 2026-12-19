@@ -94,3 +94,10 @@ code { font: 12px ui-monospace, monospace; background: var(--soft); border-radiu
 }
 #ask { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 #stop { color: var(--bad); }
+
+/* A narrow side panel: the status goes on its own row under the name */
+@media (max-width: 420px) {
+  .top { flex-wrap: wrap; row-gap: 2px; }
+  .top h1 { margin-right: auto; }
+  .status { order: 10; flex-basis: 100%; margin: 0; }
+}
