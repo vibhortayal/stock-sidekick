@@ -1,4 +1,4 @@
-"""Command line: python -m sidekick ask | tool | tools | models | sources | serve"""
+"""Command line: python -m sidekick setup | ask | tool | tools | models | sources | serve"""
 
 import argparse
 import asyncio
@@ -74,15 +74,10 @@ async def _models() -> int:
 async def _sources() -> int:
     """One live call for each data source. A report only: the exit code is always 0."""
 
-    async def cboe():
-        await http.get_json("https://cdn.cboe.com/api/global/delayed_quotes/options/NVDA.json")
-        return {"ok": True}
-
     checks = {
         "Yahoo prices": registry.call_tool("get_price_history", {"ticker": "SPY", "days": 5}),
         "Google News": registry.call_tool("get_stock_news", {"ticker": "NVDA", "days": 2}),
         "SEC EDGAR": registry.call_tool("get_recent_filings", {"ticker": "NVDA", "limit": 1}),
-        "Cboe options": cboe(),
     }
     results = await asyncio.gather(*checks.values(), return_exceptions=True)
     for name, result in zip(checks, results):
@@ -109,15 +104,20 @@ async def _run(coro) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m sidekick", description="Stock Sidekick. Data only, not advice.")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("setup", help="pick the model and save the API key and SEC contact in .env")
     sub.add_parser("ask", help="ask the agent a question").add_argument("question")
     tool = sub.add_parser("tool", help="run one tool with JSON arguments")
     tool.add_argument("name")
     tool.add_argument("args", nargs="?", default="{}")
     sub.add_parser("tools", help="list the tools and their schemas")
-    sub.add_parser("models", help="list the Gemini models your key can call")
+    sub.add_parser("models", help="list the models your key can call")
     sub.add_parser("sources", help="test each data source with one live call")
     sub.add_parser("serve", help="start the local server for the Chrome side panel")
     args = parser.parse_args(argv)
+    if args.command == "setup":
+        from sidekick.setup_cmd import run_setup
+
+        return run_setup()
     load_env_file()
     if args.command == "serve":
         import uvicorn

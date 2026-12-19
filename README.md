@@ -8,6 +8,60 @@ Almost all of the code is Python: the tools, the agent loop, the LLM client and 
 
 ![The side panel with the fixed test script](docs/panel-test-script.png)
 
+## Try it in 5 minutes
+
+You need **Chrome**, **git**, and a free **Gemini API key** (Google account, no card: <https://aistudio.google.com/apikey>). It works on Mac, Windows and Linux.
+
+**1. Install uv** (it installs Python 3.12 and the packages for you). Then open a new terminal.
+
+| Mac / Linux | Windows (PowerShell) |
+|---|---|
+| `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+
+**2. Get the code and set it up.**
+
+```sh
+git clone https://github.com/vibhortayal/stock-sidekick.git
+cd stock-sidekick
+```
+
+| Mac / Linux | Windows (PowerShell) |
+|---|---|
+| `scripts/setup.sh` | `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` |
+
+The script installs the pinned packages, runs the tests, and asks three things: the model (type `1` for Gemini), your API key (it is not shown while you paste it), and your name and email for the SEC (needed only for filings; Enter skips it). It saves them in `.env`, which git ignores, and checks that the key works.
+
+**3. Start the server** and leave this terminal open.
+
+| Mac / Linux | Windows |
+|---|---|
+| `.venv/bin/python -m sidekick serve` | `.venv\Scripts\python -m sidekick serve` |
+
+**4. Load the extension.** In Chrome open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the `extension` folder. Click the puzzle icon, pin **Stock Sidekick**, and click it. The side panel opens with a green dot: "Server is on".
+
+**5. Ask.** Click an example or type your own. Ask them in this order, in one chat, to see every tool and a follow-up:
+
+| Question | Tools the agent should use |
+|---|---|
+| Which sector is leading right now, and how strong is its momentum? | `rank_sectors`, then `compute_indicators` on the top sector |
+| And how does Technology compare? | a follow-up: it reuses the ranking and calls `compute_indicators` |
+| What are Nvidia's latest SEC filings and news, and how did the price move after them? | `get_recent_filings`, `get_stock_news`, `get_price_history` |
+| Alert me if Nvidia drops below 130. | `get_price_history`, `set_price_alert` |
+| What is the RSI of XYZQQ? | `compute_indicators` returns an error; the agent says so and makes up no numbers |
+
+Each step shows as a card. **New chat** starts over. Each chat is saved in `logs/`.
+
+**If something goes wrong**
+
+| You see | Do this |
+|---|---|
+| "Server is off" | Step 3 is not running. Start it again. |
+| "no API key" next to the green dot | Run `python -m sidekick setup` again, then restart the server. |
+| "Gemini quota reached" | The free tier allows about 20 model calls a day for each model (about 7 questions). Wait, or set `SIDEKICK_MODEL=gemini-flash-lite-latest` in `.env` and restart the server. |
+| "SEC needs a contact header" | Run setup again and give your name and email. |
+| "address already in use" when you start the server | A server is already running. Close the other terminal. |
+| Windows: "running scripts is disabled" | Use the exact `powershell -ExecutionPolicy Bypass -File ...` line above. |
+
 ## How it works
 
 ```
@@ -46,55 +100,22 @@ Examples of error messages:
 - `NVDA is already above 100. Pick a level on the other side of the current price 131.2.`
 - `SEC needs a contact header. Set SIDEKICK_SEC_USER_AGENT to "Your Name your@email".`
 
-## Set-up (Mac)
+## Other set-up options
 
-You need [uv](https://docs.astral.sh/uv/) and Chrome.
+- **Keychain (Mac):** keep the key out of `.env`. The command asks for the key and does not show it:
+  `security add-generic-password -s stock-sidekick -a gemini-api-key -w` (or `-a muse-api-key`).
+  The Keychain wins over `.env`. The first time, macOS can ask if `security` may read the key: select **Always Allow**.
+- **Another model:** set `SIDEKICK_MODEL` in `.env` to a name from `python -m sidekick models`. A name that starts with `muse` uses Muse; others use Gemini.
+- **No key at all:** start the server with `SIDEKICK_FAKE_LLM=1`. A fixed script takes the place of the model, so you can see the panel work. The tool results are real.
 
-```sh
-scripts/setup.sh                      # makes .venv (Python 3.12), installs the pinned packages, runs the tests
-
-# The agent works with Gemini or Muse (Meta). Keep the key in the macOS Keychain
-# (the command asks for the key; it is not shown), or put it in .env (below):
-security add-generic-password -s stock-sidekick -a gemini-api-key -w   # Gemini
-security add-generic-password -s stock-sidekick -a muse-api-key -w     # Muse
-
-.venv/bin/python -m sidekick models                     # the models your key can call
-```
-
-Then make a file `.env` in this folder (git ignores it) with your settings:
+From the terminal (`.venv\Scripts\python` on Windows):
 
 ```sh
-# The SEC asks for a contact (for get_recent_filings):
-SIDEKICK_SEC_USER_AGENT="Your Name your@email"
-# One name from the models list. A name that starts with "muse" uses Muse; others use Gemini:
-SIDEKICK_MODEL=muse-spark-1.3
-# The key, if it is not in the Keychain:
-MUSE_API_KEY="..."        # or GEMINI_API_KEY="..."
-```
-
-```sh
-.venv/bin/python -m sidekick sources                    # tests each data source
-```
-
-The first time, macOS can ask if `security` may read the key. Select **Always Allow**.
-
-## Use it
-
-In the terminal:
-
-```sh
-.venv/bin/python -m sidekick ask "Is NVDA above its 50-day average, and what is the RSI?"
+.venv/bin/python -m sidekick ask "Which sector is leading right now?"
 .venv/bin/python -m sidekick tool get_stock_news '{"ticker": "NVDA", "days": 7}'
+.venv/bin/python -m sidekick tools      # each tool with its schema
+.venv/bin/python -m sidekick sources    # one live call to each data source
 ```
-
-In Chrome:
-
-1. `.venv/bin/python -m sidekick serve`
-2. `chrome://extensions` → **Developer mode** → **Load unpacked** → select the `extension` folder.
-3. Click the Stock Sidekick button. The side panel opens. Type a question and press **Ask**.
-4. **Copy log** copies the full run as Markdown.
-
-To see the panel with no API key, start the server with `SIDEKICK_FAKE_LLM=1`. A fixed script then takes the place of the model; the tool results are real.
 
 ## Example questions and the tools the agent used
 
@@ -151,10 +172,12 @@ The result is `{"ok": True, "data": ...}` or `{"ok": False, "error": "..."}`. A 
 | Path | What |
 |---|---|
 | `sidekick/tools/` | One file for each tool, and `registry.py` |
-| `sidekick/agent.py` | The loop |
+| `sidekick/agent.py` | The loop, and the history that makes follow-up questions work |
 | `sidekick/llm.py` | The LLM interface, the Gemini client and the model choice |
 | `sidekick/llm_muse.py` | The Muse client. Another model is one new file like this |
-| `sidekick/server.py` | The local server |
+| `sidekick/server.py` | The local server; it keeps each chat's history in memory |
 | `sidekick/__main__.py` | The command line |
+| `sidekick/setup_cmd.py` | `python -m sidekick setup` |
+| `scripts/` | `setup.sh` (Mac, Linux) and `setup.ps1` (Windows) |
 | `extension/` | The Chrome side panel |
 | `docs/superpowers/` | The design and the build plan |

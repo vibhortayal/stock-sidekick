@@ -94,3 +94,19 @@ def test_models_command_lists_the_models_of_the_set_provider(monkeypatch, capsys
     monkeypatch.setattr(llm, "list_models", models)
     assert cli.main(["models"]) == 0
     assert seen == ["muse", "muse"] and "muse-spark-1.3" in capsys.readouterr().out
+
+
+def test_sources_checks_only_the_sources_the_tools_use(monkeypatch, capsys):
+    from sidekick.tools import registry
+
+    async def ok(name, args):
+        return {"ok": True, "data": {}}
+
+    async def no_network(*a, **k):
+        raise AssertionError("no other network call")
+
+    monkeypatch.setattr(registry, "call_tool", ok)
+    monkeypatch.setattr(cli.http, "get_json", no_network)
+    assert cli.main(["sources"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("OK") == 3 and "Cboe" not in out
