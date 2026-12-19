@@ -142,3 +142,31 @@ async def load_key() -> str:
             f"On a Mac run: security add-generic-password -s {KEYCHAIN_SERVICE} -a {KEYCHAIN_ACCOUNT} -w "
             "(it asks for the key). Or set the GEMINI_API_KEY environment variable.")
     return key
+
+
+class FakeLLM:
+    """A fixed script for a manual check of the panel with no key (SIDEKICK_FAKE_LLM=1). The tools are real."""
+
+    model = "fake-script"
+
+    async def complete(self, system: str, messages: list[dict], tools: list[Tool]) -> LLMReply:
+        done = sum(m["role"] == "assistant" for m in messages)
+        if done == 0:
+            calls = [ToolCall("call_1", "get_price_history", {"ticker": "NVDA", "days": 10})]
+        elif done == 1:
+            calls = [ToolCall("call_1", "compute_indicators", {"ticker": "NVDA", "indicators": ["sma20", "rsi14"]}),
+                     ToolCall("call_2", "rank_sectors", {"days": 30})]
+        else:
+            return LLMReply("This is the fixed test script, not a real model. The tool results above are real data.", [], {"role": "model", "parts": []})
+        return LLMReply("", calls, {"role": "model", "parts": []})
+
+
+async def make_llm() -> LLM:
+    """The LLM from the settings: SIDEKICK_FAKE_LLM=1, or Gemini with SIDEKICK_MODEL and the stored key."""
+    if os.environ.get("SIDEKICK_FAKE_LLM") == "1":
+        return FakeLLM()
+    key = await load_key()
+    model = os.environ.get("SIDEKICK_MODEL", "").strip()
+    if not model:
+        raise ToolError("No model is set.", "Set SIDEKICK_MODEL to a model name. To see the names, run: python -m sidekick models")
+    return GeminiLLM(key, model)
