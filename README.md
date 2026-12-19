@@ -43,10 +43,10 @@ The script installs the pinned packages, runs the tests, and asks three things: 
 
 | Question | Tools the agent should use |
 |---|---|
-| Which sector is leading right now, and how strong is its momentum? | `rank_sectors`, then `compute_indicators` on the top sector |
-| And how does Technology compare? | a follow-up: it reuses the ranking and calls `compute_indicators` |
+| Which sector is leading right now, and how strong is its momentum? | `rank_sectors`, then `compute_indicators` (and often `get_price_history`) on the top sector |
+| And how does Technology compare? | a follow-up: it reuses the ranking from the first answer and calls `compute_indicators` for Technology |
 | What are Nvidia's latest SEC filings and news, and how did the price move after them? | `get_recent_filings`, `get_stock_news`, `get_price_history` |
-| Alert me if Nvidia drops below 130. | `get_price_history`, `set_price_alert` |
+| Alert me if Nvidia drops below 130. | `set_price_alert` (and `get_price_history` if the chat has no Nvidia price yet) |
 | What is the RSI of XYZQQ? | `compute_indicators` returns an error; the agent says so and makes up no numbers |
 
 Each step shows as a card. **New chat** starts over. Each chat is saved in `logs/`.
@@ -132,7 +132,19 @@ With `gemini-flash-latest`:
 | Find NVDA news for the last 2 weeks and link each news date to the price move on that date. | `get_stock_news` + `get_price_history` | 2 | [log](logs/20261219-130458-find-nvda-news-for-the-last-2-weeks-and.md) |
 | What are the latest SEC filings for NVDA, and what do they say? | `get_recent_filings` → `get_stock_news` | 3 | [log](logs/20261219-131726-what-are-the-latest-sec-filings-for-nvda.md) |
 
-With `muse-spark-1.3` (the same agent and tools; only the LLM client is different):
+With `muse-spark-1.3` (the same agent and tools; only the LLM client is different).
+
+One conversation with all 6 tools and a follow-up, through the server as the panel uses it, saved in one log: [log](logs/20261219-135028-which-sector-is-leading-right-now-and-ho.md)
+
+| Question in the chat | Tools the agent used (→ is a new LLM call) | LLM calls |
+|---|---|---|
+| Which sector is leading right now, and how strong is its momentum? | `rank_sectors` → `compute_indicators` + `get_price_history` | 3 |
+| And how does Technology compare? | `compute_indicators` + `get_price_history` (the ranking came from the earlier answer) | 2 |
+| What are Nvidia's latest SEC filings and news, and how did the price move after them? | `get_recent_filings` + `get_stock_news` + `get_price_history` | 2 |
+| Alert me if Nvidia drops below 130. | `set_price_alert` (the price came from the earlier answer) | 2 |
+| What is the RSI of XYZQQ? | `compute_indicators` returns an error; the model reports it | 2 |
+
+Single questions:
 
 | Question | Tools the agent used (→ is a new LLM call) | LLM calls | Log |
 |---|---|---|---|
