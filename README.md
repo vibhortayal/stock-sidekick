@@ -6,7 +6,7 @@ Almost all of the code is Python: the tools, the agent loop, the LLM client and 
 
 **Data only, not advice.** The agent gives prices, news, filings and indicators. It gives no buy or sell advice. It has no access to a brokerage or to any account.
 
-![The side panel: a question, its tool calls and results as cards, and a follow-up in the same chat (shown here with the fixed test script)](docs/panel-test-script.png)
+![The side panel with Steps on: the question, one line for each tool call, and the formatted answer](docs/panel-test-script.png)
 
 ## Try it in 5 minutes
 
@@ -49,7 +49,7 @@ The script installs the pinned packages, runs the tests, and asks three things: 
 | Alert me if Nvidia drops below 130. | `set_price_alert` (and `get_price_history` if the chat has no Nvidia price yet) |
 | What is the RSI of XYZQQ? | `compute_indicators` returns an error; the agent says so and makes up no numbers |
 
-Each step shows as a card. **New chat** starts over. Each chat is saved in `logs/`.
+With **Steps** on, each answer shows its steps: the model's note for each turn, and one line for each tool call with its inputs and time. Click a line to see the full input and result. Turn **Steps** off to see only the answers; a small line above each answer still opens its steps. **Enter** sends, **Stop** ends a long answer, and **New chat** starts over. The chat stays when you close and open the panel. Each chat is saved in `logs/`.
 
 **If something goes wrong**
 
@@ -191,5 +191,5 @@ The result is `{"ok": True, "data": ...}` or `{"ok": False, "error": "..."}`. A 
 | `sidekick/__main__.py` | The command line |
 | `sidekick/setup_cmd.py` | `python -m sidekick setup` |
 | `scripts/` | `setup.sh` (Mac, Linux) and `setup.ps1` (Windows) |
-| `extension/` | The Chrome side panel |
+| `extension/` | The Chrome side panel. `logic.js` has the parts with no screen (answer formatting, step summaries), tested in `tests/js` with Node |
 | `docs/superpowers/` | The design and the build plan |

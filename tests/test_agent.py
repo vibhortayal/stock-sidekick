@@ -183,3 +183,15 @@ async def test_history_keeps_only_the_newest_questions(tools, monkeypatch):
         await ask_in_chat(q, ScriptedLLM([call(1, "echo"), text("ok")]), history)
     assert [m["text"] for m in history if m["role"] == "user"] == ["two", "three"]
     assert history[0]["role"] == "user"
+
+
+async def test_a_run_stopped_in_the_middle_leaves_the_history_as_it_was(tools):
+    history = []
+    await ask_in_chat("Say a.", ScriptedLLM([text("a")]), history)
+    before = list(history)
+    run = agent.run("Stop me.", ScriptedLLM([call(1, "echo"), text("never")]), history=history)
+    async for event in run:
+        if event["type"] == "tool_result":
+            break  # the panel pressed Stop: the server closes the run here
+    await run.aclose()
+    assert history == before

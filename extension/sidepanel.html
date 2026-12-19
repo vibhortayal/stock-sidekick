@@ -6,32 +6,44 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
-  <header>
+  <header class="top">
     <h1>Stock Sidekick</h1>
-    <p id="status" class="status off"><span class="dot"></span><span id="status-text">Looking for the server…</span></p>
+    <p id="status" class="status" role="status"><span class="dot"></span><span id="status-text">Connecting…</span></p>
+    <label class="switch" title="Show each tool call and its result">
+      <input id="steps" type="checkbox" role="switch" checked>
+      <span>Steps</span>
+    </label>
+    <button id="new-chat" type="button" class="quiet">New chat</button>
   </header>
 
-  <form id="ask-form">
-    <label for="question">Your question</label>
-    <textarea id="question" rows="3" maxlength="1000" placeholder="Ask about a stock or sector. Follow-up questions remember this chat."></textarea>
-    <div class="row">
+  <main id="chat">
+    <section id="offline" class="notice" hidden>
+      <p>The server is off. In the stock-sidekick folder, run:</p>
+      <div class="command"><code id="command">.venv/bin/python -m sidekick serve</code><button id="copy-command" type="button" class="quiet">Copy</button></div>
+      <p class="fine">Windows: <code>.venv\Scripts\python -m sidekick serve</code></p>
+    </section>
+
+    <section id="welcome">
+      <p>Ask about stocks and sectors. The agent uses live data and shows each step.</p>
+      <button type="button" class="suggestion">Which sector is leading right now, and how strong is its momentum?</button>
+      <button type="button" class="suggestion">What are Nvidia's latest SEC filings and news, and how did the price move after them?</button>
+      <button type="button" class="suggestion">Alert me if Nvidia drops below 130.</button>
+    </section>
+
+    <div id="turns" aria-live="polite"></div>
+  </main>
+
+  <form id="ask-form" class="composer">
+    <label for="question" class="visually-hidden">Your question</label>
+    <div class="box">
+      <textarea id="question" rows="1" maxlength="1000" placeholder="Ask, or ask a follow-up…"></textarea>
       <button id="ask" type="submit">Ask</button>
-      <button id="new-chat" type="button">New chat</button>
-      <button id="copy" type="button" disabled>Copy log</button>
+      <button id="stop" type="button" hidden>Stop</button>
     </div>
+    <p class="fine">Data only, not advice.</p>
   </form>
 
-  <section id="examples" aria-label="Examples">
-    <button type="button" class="example">Which sector is leading right now, and how strong is its momentum?</button>
-    <button type="button" class="example">And how does Technology compare?</button>
-    <button type="button" class="example">What are Nvidia's latest SEC filings and news, and how did the price move after them?</button>
-    <button type="button" class="example">Alert me if Nvidia drops below 130.</button>
-    <button type="button" class="example">What is the RSI of XYZQQ?</button>
-  </section>
-
-  <main id="chain" aria-live="polite"></main>
-
-  <footer>Data only, not advice. News titles are untrusted web text.</footer>
+  <script src="logic.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
