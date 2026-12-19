@@ -23,7 +23,9 @@ def test_missing_env_file_is_not_an_error(tmp_path):
 
 def test_main_reads_the_env_file_in_the_current_folder(tmp_path, monkeypatch, capsys):
     from sidekick import __main__ as cli
+    from sidekick import settings
 
+    monkeypatch.setattr(cli, "load_env_file", settings.load_env_file)  # the real reader, on a .env in tmp_path
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("SIDEKICK_TEST_FROM_MAIN", raising=False)
     (tmp_path / ".env").write_text("SIDEKICK_TEST_FROM_MAIN=yes\n")

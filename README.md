@@ -13,7 +13,7 @@ Almost all of the code is Python: the tools, the agent loop, the LLM client and 
 ```
 Chrome side panel  --question-->  local Python server (127.0.0.1:8765)
        ^                                   |
-       |                              agent loop  <-->  Gemini (function calling)
+       |                              agent loop  <-->  Gemini or Muse (tool calling)
        +------ events (each step) ---------+
                                            |
                                          tools  -->  Yahoo prices, Google News, SEC EDGAR
@@ -42,6 +42,7 @@ Examples of error messages:
 
 - `Unknown ticker "NVIDIA CORP". Use the exchange symbol, for example "NVDA".`
 - `days must be between 1 and 365.`
+- `No price data for "XYZQQ". Use the exchange symbol, for example "NVDA".`
 - `NVDA is already above 100. Pick a level on the other side of the current price 131.2.`
 - `SEC needs a contact header. Set SIDEKICK_SEC_USER_AGENT to "Your Name your@email".`
 
@@ -52,9 +53,10 @@ You need [uv](https://docs.astral.sh/uv/) and Chrome.
 ```sh
 scripts/setup.sh                      # makes .venv (Python 3.12), installs the pinned packages, runs the tests
 
-# The Gemini key, in the macOS Keychain (the command asks for the key; it is not shown):
-security add-generic-password -s stock-sidekick -a gemini-api-key -w
-# or: export GEMINI_API_KEY=...
+# The agent works with Gemini or Muse (Meta). Keep the key in the macOS Keychain
+# (the command asks for the key; it is not shown), or put it in .env (below):
+security add-generic-password -s stock-sidekick -a gemini-api-key -w   # Gemini
+security add-generic-password -s stock-sidekick -a muse-api-key -w     # Muse
 
 .venv/bin/python -m sidekick models                     # the models your key can call
 ```
@@ -64,8 +66,10 @@ Then make a file `.env` in this folder (git ignores it) with your settings:
 ```sh
 # The SEC asks for a contact (for get_recent_filings):
 SIDEKICK_SEC_USER_AGENT="Your Name your@email"
-# One name from the models list:
-SIDEKICK_MODEL=gemini-flash-latest
+# One name from the models list. A name that starts with "muse" uses Muse; others use Gemini:
+SIDEKICK_MODEL=muse-spark-1.3
+# The key, if it is not in the Keychain:
+MUSE_API_KEY="..."        # or GEMINI_API_KEY="..."
 ```
 
 ```sh
@@ -94,7 +98,9 @@ To see the panel with no API key, start the server with `SIDEKICK_FAKE_LLM=1`. A
 
 ## Example questions and the tools the agent used
 
-These are real runs with `gemini-flash-latest`. Each log has the full conversation: each LLM reply, each tool call and each tool result.
+These are real runs. Each log has the full conversation: each LLM reply, each tool call and each tool result.
+
+With `gemini-flash-latest`:
 
 | Question | Tools the agent used (→ is a new LLM call) | LLM calls | Log |
 |---|---|---|---|
@@ -104,6 +110,14 @@ These are real runs with `gemini-flash-latest`. Each log has the full conversati
 | Find the sector with the best return in the last 30 days. Then give me the RSI and the 20-day average of that sector's ETF. | `rank_sectors` → `compute_indicators` | 3 | [log](logs/20261219-130249-find-the-sector-with-the-best-return-in.md) |
 | Find NVDA news for the last 2 weeks and link each news date to the price move on that date. | `get_stock_news` + `get_price_history` | 2 | [log](logs/20261219-130458-find-nvda-news-for-the-last-2-weeks-and.md) |
 | What are the latest SEC filings for NVDA, and what do they say? | `get_recent_filings` → `get_stock_news` | 3 | [log](logs/20261219-131726-what-are-the-latest-sec-filings-for-nvda.md) |
+
+With `muse-spark-1.3` (the same agent and tools; only the LLM client is different):
+
+| Question | Tools the agent used (→ is a new LLM call) | LLM calls | Log |
+|---|---|---|---|
+| Which sector is leading right now, and what are its RSI and 50-day average? | `rank_sectors` → `compute_indicators` | 3 | [log](logs/20261219-133505-which-sector-is-leading-right-now-and-wh.md) |
+| What are the latest SEC filings for NVDA? | `get_recent_filings` | 2 | [log](logs/20261219-133519-what-are-the-latest-sec-filings-for-nvda.md) |
+| What is the RSI of XYZQQ? (a ticker that does not exist) | `compute_indicators` returns an error; the model reports it and makes up no numbers | 2 | [log](logs/20261219-133450-what-is-the-rsi-of-xyzqq.md) |
 
 In the last run, the second tool call uses the result of the first: the agent finds the best sector, then asks for the indicators of that sector's ETF.
 
@@ -138,7 +152,8 @@ The result is `{"ok": True, "data": ...}` or `{"ok": False, "error": "..."}`. A 
 |---|---|
 | `sidekick/tools/` | One file for each tool, and `registry.py` |
 | `sidekick/agent.py` | The loop |
-| `sidekick/llm.py` | The LLM interface and the Gemini client. Another model is one new class |
+| `sidekick/llm.py` | The LLM interface, the Gemini client and the model choice |
+| `sidekick/llm_muse.py` | The Muse client. Another model is one new file like this |
 | `sidekick/server.py` | The local server |
 | `sidekick/__main__.py` | The command line |
 | `extension/` | The Chrome side panel |

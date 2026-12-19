@@ -28,3 +28,13 @@ def fake_http(monkeypatch):
         return calls
 
     return install
+
+
+@pytest.fixture(autouse=True)
+def no_developer_settings(monkeypatch):
+    """Tests must not see the developer's own .env, keys or model."""
+    import sidekick.__main__ as cli
+
+    monkeypatch.setattr(cli, "load_env_file", lambda *args, **kwargs: [])
+    for name in ("SIDEKICK_MODEL", "GEMINI_API_KEY", "MUSE_API_KEY", "SIDEKICK_FAKE_LLM"):
+        monkeypatch.delenv(name, raising=False)
