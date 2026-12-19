@@ -1,0 +1,6 @@
+{"type": "question", "text": "What is the RSI of XYZQQ?", "model": "muse-spark-1.3"}
+{"type": "llm_reply", "turn": 1, "text": "I'll pull the RSI for XYZQQ now.", "tool_calls": [{"id": "call_7307c39c-a257-42a0-82e8-0cf3a052952a", "name": "compute_indicators", "args": {"indicators": ["rsi14"], "ticker": "XYZQQ"}}]}
+{"type": "tool_call", "turn": 1, "id": "call_7307c39c-a257-42a0-82e8-0cf3a052952a", "name": "compute_indicators", "args": {"indicators": ["rsi14"], "ticker": "XYZQQ"}}
+{"type": "tool_result", "turn": 1, "id": "call_7307c39c-a257-42a0-82e8-0cf3a052952a", "name": "compute_indicators", "ok": false, "result": "No price data for \"XYZQQ\". Use the exchange symbol, for example \"NVDA\"."}
+{"type": "llm_reply", "turn": 2, "text": "No RSI available for XYZQQ.\n\nThe `compute_indicators` tool returned: No price data for \"XYZQQ\". Use the exchange symbol, for example \"NVDA\".\n\nPlease provide a valid exchange symbol and I can retry.", "tool_calls": []}
+{"type": "final", "turn": 2, "text": "No RSI available for XYZQQ.\n\nThe `compute_indicators` tool returned: No price data for \"XYZQQ\". Use the exchange symbol, for example \"NVDA\".\n\nPlease provide a valid exchange symbol and I can retry."}
