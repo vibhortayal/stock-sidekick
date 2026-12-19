@@ -1,0 +1,195 @@
+# Stock Sidekick
+
+Built for Assignment 3: an agentic AI plugin. A stock research agent that calls an LLM in a loop, uses its own tools for every number, and shows each step.
+
+Almost all of the code is Python: the tools, the agent loop, the LLM client and a small local server. The Chrome extension is only the screen.
+
+**Data only, not advice.** The agent gives prices, news, filings and indicators. It gives no buy or sell advice. It has no access to a brokerage or to any account.
+
+![The side panel: a question, its tool calls and results as cards, and a follow-up in the same chat (shown here with the fixed test script)](docs/panel-test-script.png)
+
+## Try it in 5 minutes
+
+You need **Chrome**, **git**, and a free **Gemini API key** (Google account, no card: <https://aistudio.google.com/apikey>). It works on Mac, Windows and Linux.
+
+**1. Install uv** (it installs Python 3.12 and the packages for you). Then open a new terminal.
+
+| Mac / Linux | Windows (PowerShell) |
+|---|---|
+| `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+
+**2. Get the code and set it up.**
+
+```sh
+git clone https://github.com/vibhortayal/stock-sidekick.git
+cd stock-sidekick
+```
+
+| Mac / Linux | Windows (PowerShell) |
+|---|---|
+| `scripts/setup.sh` | `powershell -ExecutionPolicy Bypass -File scripts\setup.ps1` |
+
+The script installs the pinned packages, runs the tests, and asks three things: the model (type `1` for Gemini), your API key (it is not shown while you paste it), and your name and email for the SEC (needed only for filings; Enter skips it). It saves them in `.env`, which git ignores, and checks that the key works.
+
+**3. Start the server** and leave this terminal open.
+
+| Mac / Linux | Windows |
+|---|---|
+| `.venv/bin/python -m sidekick serve` | `.venv\Scripts\python -m sidekick serve` |
+
+**4. Load the extension.** In Chrome open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the `extension` folder. Click the puzzle icon, pin **Stock Sidekick**, and click it. The side panel opens with a green dot: "Server is on".
+
+**5. Ask.** Click an example or type your own. Ask them in this order, in one chat, to see every tool and a follow-up:
+
+| Question | Tools the agent should use |
+|---|---|
+| Which sector is leading right now, and how strong is its momentum? | `rank_sectors`, then `compute_indicators` (and often `get_price_history`) on the top sector |
+| And how does Technology compare? | a follow-up: it reuses the ranking from the first answer and calls `compute_indicators` for Technology |
+| What are Nvidia's latest SEC filings and news, and how did the price move after them? | `get_recent_filings`, `get_stock_news`, `get_price_history` |
+| Alert me if Nvidia drops below 130. | `set_price_alert` (and `get_price_history` if the chat has no Nvidia price yet) |
+| What is the RSI of XYZQQ? | `compute_indicators` returns an error; the agent says so and makes up no numbers |
+
+Each step shows as a card. **New chat** starts over. Each chat is saved in `logs/`.
+
+**If something goes wrong**
+
+| You see | Do this |
+|---|---|
+| "Server is off" | Step 3 is not running. Start it again. |
+| "no API key" next to the green dot | Run `python -m sidekick setup` again, then restart the server. |
+| "Gemini quota reached" | The free tier allows about 20 model calls a day for each model (about 7 questions). Wait, or set `SIDEKICK_MODEL=gemini-flash-lite-latest` in `.env` and restart the server. |
+| "SEC needs a contact header" | Run setup again and give your name and email. |
+| "address already in use" when you start the server | A server is already running. Close the other terminal. |
+| Windows: "running scripts is disabled" | Use the exact `powershell -ExecutionPolicy Bypass -File ...` line above. |
+
+## How it works
+
+```
+Chrome side panel  --question-->  local Python server (127.0.0.1:8765)
+       ^                                   |
+       |                              agent loop  <-->  Gemini or Muse (tool calling)
+       +------ events (each step) ---------+
+                                           |
+                                         tools  -->  Yahoo prices, Google News, SEC EDGAR
+```
+
+1. The loop sends the question, the rules and the tool schemas to the LLM.
+2. The LLM answers with text, or it asks for one or more tools.
+3. The loop runs the tools (at the same time when there is more than one) and adds each call and result to the history.
+4. The loop calls the LLM again with **all** past interaction. Steps 2 to 4 repeat, at most 8 times.
+5. Each step is an event: `llm_reply`, `tool_call`, `tool_result`, `final`, `error`. The panel draws one card for each event, and each run is saved in `logs/`.
+
+## The tools
+
+Each tool has a name, a description, a JSON schema, and error messages that tell the LLM how to correct the call. Run `python -m sidekick tools` to see the schemas.
+
+| Tool | What it does | Source |
+|---|---|---|
+| `get_price_history` | Daily open, high, low, close, volume | Yahoo chart endpoint |
+| `get_stock_news` | Recent headlines with date, publisher, link | Google News RSS |
+| `get_recent_filings` | Recent SEC filings (10-K, 10-Q, 8-K, Form 4, ...) | SEC EDGAR |
+| `compute_indicators` | SMA 20, SMA 50, RSI 14, MACD, calculated in code | price history |
+| `rank_sectors` | The 11 US sectors ranked by ETF return | price history, 11 calls at the same time |
+| `set_price_alert` | An alert when a price goes above or below a level | local file, checked each minute |
+
+Examples of error messages:
+
+- `Unknown ticker "NVIDIA CORP". Use the exchange symbol, for example "NVDA".`
+- `days must be between 1 and 365.`
+- `No price data for "XYZQQ". Use the exchange symbol, for example "NVDA".`
+- `NVDA is already above 100. Pick a level on the other side of the current price 131.2.`
+- `SEC needs a contact header. Set SIDEKICK_SEC_USER_AGENT to "Your Name your@email".`
+
+## Other set-up options
+
+- **Keychain (Mac):** keep the key out of `.env`. The command asks for the key and does not show it:
+  `security add-generic-password -s stock-sidekick -a gemini-api-key -w` (or `-a muse-api-key`).
+  The Keychain wins over `.env`. The first time, macOS can ask if `security` may read the key: select **Always Allow**.
+- **Another model:** set `SIDEKICK_MODEL` in `.env` to a name from `python -m sidekick models`. A name that starts with `muse` uses Muse; others use Gemini.
+- **No key at all:** start the server with `SIDEKICK_FAKE_LLM=1`. A fixed script takes the place of the model, so you can see the panel work. The tool results are real.
+
+From the terminal (`.venv\Scripts\python` on Windows):
+
+```sh
+.venv/bin/python -m sidekick ask "Which sector is leading right now?"
+.venv/bin/python -m sidekick tool get_stock_news '{"ticker": "NVDA", "days": 7}'
+.venv/bin/python -m sidekick tools      # each tool with its schema
+.venv/bin/python -m sidekick sources    # one live call to each data source
+```
+
+## Example questions and the tools the agent used
+
+These are real runs. Each log has the full conversation: each LLM reply, each tool call and each tool result.
+
+With `gemini-flash-latest`:
+
+| Question | Tools the agent used (→ is a new LLM call) | LLM calls | Log |
+|---|---|---|---|
+| Is NVDA above its 50-day average, and what is the RSI? | `compute_indicators` + `get_price_history` | 2 | [log](logs/20261219-125746-is-nvda-above-its-50-day-average-and-wha.md) |
+| Which sectors led in the last 30 days, and how did the Technology sector do? | `rank_sectors` | 2 | [log](logs/20261219-125903-which-sectors-led-in-the-last-30-days-an.md) |
+| Tell me when NVDA goes above 150. | `set_price_alert` + `get_price_history` | 2 | [log](logs/20261219-125916-tell-me-when-nvda-goes-above-150.md) |
+| Find the sector with the best return in the last 30 days. Then give me the RSI and the 20-day average of that sector's ETF. | `rank_sectors` → `compute_indicators` | 3 | [log](logs/20261219-130249-find-the-sector-with-the-best-return-in.md) |
+| Find NVDA news for the last 2 weeks and link each news date to the price move on that date. | `get_stock_news` + `get_price_history` | 2 | [log](logs/20261219-130458-find-nvda-news-for-the-last-2-weeks-and.md) |
+| What are the latest SEC filings for NVDA, and what do they say? | `get_recent_filings` → `get_stock_news` | 3 | [log](logs/20261219-131726-what-are-the-latest-sec-filings-for-nvda.md) |
+
+With `muse-spark-1.3` (the same agent and tools; only the LLM client is different).
+
+One conversation with all 6 tools and a follow-up, through the server as the panel uses it, saved in one log: [log](logs/20261219-135028-which-sector-is-leading-right-now-and-ho.md)
+
+| Question in the chat | Tools the agent used (→ is a new LLM call) | LLM calls |
+|---|---|---|
+| Which sector is leading right now, and how strong is its momentum? | `rank_sectors` → `compute_indicators` + `get_price_history` | 3 |
+| And how does Technology compare? | `compute_indicators` + `get_price_history` (the ranking came from the earlier answer) | 2 |
+| What are Nvidia's latest SEC filings and news, and how did the price move after them? | `get_recent_filings` + `get_stock_news` + `get_price_history` | 2 |
+| Alert me if Nvidia drops below 130. | `set_price_alert` (the price came from the earlier answer) | 2 |
+| What is the RSI of XYZQQ? | `compute_indicators` returns an error; the model reports it | 2 |
+
+Single questions:
+
+| Question | Tools the agent used (→ is a new LLM call) | LLM calls | Log |
+|---|---|---|---|
+| Which sector is leading right now, and what are its RSI and 50-day average? | `rank_sectors` → `compute_indicators` | 3 | [log](logs/20261219-133505-which-sector-is-leading-right-now-and-wh.md) |
+| What are the latest SEC filings for NVDA? | `get_recent_filings` | 2 | [log](logs/20261219-133519-what-are-the-latest-sec-filings-for-nvda.md) |
+| What is the RSI of XYZQQ? (a ticker that does not exist) | `compute_indicators` returns an error; the model reports it and makes up no numbers | 2 | [log](logs/20261219-133450-what-is-the-rsi-of-xyzqq.md) |
+
+In the last run, the second tool call uses the result of the first: the agent finds the best sector, then asks for the indicators of that sector's ETF.
+
+## Safety rules in the code
+
+- The server listens on `127.0.0.1` only. It refuses each request that comes from a web page; only the extension (or a terminal) can call it.
+- The API key stays in Python. The extension has no key and makes no LLM calls.
+- News and filing titles are untrusted text. The system prompt tells the model that they are data and never instructions, and the panel writes them as plain text.
+- Tickers are checked against a strict pattern before they go into a URL.
+- Tests do not use the network. Each source has a recorded fixture.
+
+## Use the tools from other Python code
+
+```python
+from sidekick.tools import registry
+
+result = registry.blocking("get_stock_news", ticker="NVDA", days=7)   # normal (not async) code
+# in async code: result = await registry.call_tool("get_stock_news", {"ticker": "NVDA", "days": 7})
+```
+
+The result is `{"ok": True, "data": ...}` or `{"ok": False, "error": "..."}`. A tool call never raises.
+
+## Tests
+
+```sh
+.venv/bin/pytest
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `sidekick/tools/` | One file for each tool, and `registry.py` |
+| `sidekick/agent.py` | The loop, and the history that makes follow-up questions work |
+| `sidekick/llm.py` | The LLM interface, the Gemini client and the model choice |
+| `sidekick/llm_muse.py` | The Muse client. Another model is one new file like this |
+| `sidekick/server.py` | The local server; it keeps each chat's history in memory |
+| `sidekick/__main__.py` | The command line |
+| `sidekick/setup_cmd.py` | `python -m sidekick setup` |
+| `scripts/` | `setup.sh` (Mac, Linux) and `setup.ps1` (Windows) |
+| `extension/` | The Chrome side panel |
+| `docs/superpowers/` | The design and the build plan |

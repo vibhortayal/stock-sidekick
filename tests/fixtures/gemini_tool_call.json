@@ -1,0 +1,10 @@
+{
+ "_recorded": false,
+ "candidates": [{
+  "content": {"role": "model", "parts": [
+   {"functionCall": {"name": "get_price_history", "args": {"ticker": "NVDA", "days": 30}}, "thoughtSignature": "c2lnbmF0dXJlLUE="}
+  ]},
+  "finishReason": "STOP"
+ }],
+ "usageMetadata": {"promptTokenCount": 420, "candidatesTokenCount": 18, "totalTokenCount": 438}
+}

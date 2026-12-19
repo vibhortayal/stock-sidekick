@@ -57,7 +57,6 @@ stock-sidekick/
 | `get_recent_filings` | ticker, form types, limit | date, form, title, link | SEC EDGAR |
 | `compute_indicators` | ticker, indicators (sma20, sma50, rsi14, macd) | latest values, calculated in code | uses `get_price_history` |
 | `rank_sectors` | days | 11 sector ETFs ranked by return | uses `get_price_history` |
-| `get_options_summary` | ticker | put/call ratio, volume vs open interest, busiest strikes (delayed) | Cboe delayed quotes |
 | `set_price_alert` | ticker, level, direction | alert id; an async task checks the price each minute | local JSON file |
 
 Each tool has:
@@ -132,6 +131,9 @@ System rules: use tools for every number; do not calculate in your head; news an
 - **Unofficial endpoints** (Yahoo, Cboe) can change. Each tool fails with a clear message, and the fixtures keep the tests green.
 - **Free-tier limits** on Gemini. The loop stops cleanly on a quota error and says so.
 - **Demo depends on the server.** The panel shows a clear "server is off, run this command" message.
+
+## 7a. Result of the source check (2026-12-19)
+- Cboe refuses requests from a script (HTTP 403), from the build workspace and from the Mac. `get_options_summary` is dropped. Six tools are built.
 
 ## 8. Decided by Vibhor
 - Python for as much as possible; a set-up environment; async wherever the code waits.

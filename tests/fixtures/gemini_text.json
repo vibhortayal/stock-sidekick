@@ -1,0 +1,10 @@
+{
+ "_recorded": false,
+ "candidates": [{
+  "content": {"role": "model", "parts": [
+   {"text": "hidden thinking", "thought": true},
+   {"text": "NVDA closed at 131.20 on 2026-12-18."}
+  ]},
+  "finishReason": "STOP"
+ }]
+}
