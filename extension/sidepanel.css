@@ -3,7 +3,7 @@
   --accent: #1463c7; --ok: #1a7f4b; --bad: #b42318;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { height: 100%; overflow-x: hidden; }
 body {
   margin: 0; display: grid; grid-template-rows: auto 1fr auto;
   background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, sans-serif;
@@ -41,6 +41,8 @@ code { font: 12px ui-monospace, monospace; background: var(--soft); border-radiu
 .notice { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: var(--soft); }
 .notice p { margin: 0 0 6px; }
 .command { display: flex; align-items: center; gap: 6px; }
+.command code { overflow-wrap: anywhere; min-width: 0; }
+.notice code { overflow-wrap: anywhere; }
 #welcome p { color: var(--muted); margin: 4px 0 10px; }
 .suggestion { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 10px; color: var(--ink); background: var(--soft); border-color: transparent; }
 .suggestion:hover { border-color: var(--line); }
@@ -92,3 +94,10 @@ code { font: 12px ui-monospace, monospace; background: var(--soft); border-radiu
 }
 #ask { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 #stop { color: var(--bad); }
+
+/* A narrow side panel: the status goes on its own row under the name */
+@media (max-width: 420px) {
+  .top { flex-wrap: wrap; row-gap: 2px; }
+  .top h1 { margin-right: auto; }
+  .status { order: 10; flex-basis: 100%; margin: 0; }
+}

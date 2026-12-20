@@ -190,6 +190,12 @@
 
   /* ---------- asking ---------- */
 
+  /* When an answer is done, show it from its question, so a long answer does not hide what was asked. */
+  function showFromStart(turn) {
+    const node = $('turns').children[turns.indexOf(turn)];
+    if (node) $('chat').scrollTop = node.offsetTop - $('chat').offsetTop - 8;
+  }
+
   function setBusy(busy) {
     $('ask').hidden = busy;
     $('stop').hidden = !busy;
@@ -252,6 +258,7 @@
       controller = null;
       setBusy(false);
       redraw(turn);
+      showFromStart(turn);
       save();
       $('question').focus();
     }
