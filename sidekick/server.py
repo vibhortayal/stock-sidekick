@@ -25,7 +25,8 @@ log = logging.getLogger("sidekick")
 
 
 def log_dir() -> Path:
-    return Path(os.environ.get("SIDEKICK_LOG_DIR") or "logs")
+    """Each chat's log goes on this computer, outside the repo: ~/.stock-sidekick/logs, or SIDEKICK_LOG_DIR."""
+    return Path(os.environ.get("SIDEKICK_LOG_DIR") or Path.home() / ".stock-sidekick" / "logs")
 
 
 class LocalOnly:

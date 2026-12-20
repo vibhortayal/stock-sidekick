@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, `httpx`, `starlette`, `uvicorn`, `pytest`, `pytest-asyncio`, `uv`; Chrome Manifest V3 (plain HTML/CSS/JS).
 
-**Spec:** `docs/superpowers/specs/2026-12-19-stock-sidekick-design.md`
+**Spec:** `docs/design.md`
 
 ## Global Constraints
 

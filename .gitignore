@@ -6,3 +6,5 @@ __pycache__/
 data/
 .superpowers/
 .DS_Store
+/logs/
+video/

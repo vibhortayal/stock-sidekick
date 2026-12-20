@@ -93,7 +93,7 @@ async def call_tool(name: str, args: dict) -> dict:
 
 
 def blocking(name: str, **args) -> dict:
-    """For code that is not async (for example the fund): run one tool and wait for the result."""
+    """For code that is not async (for example a script): run one tool and wait for the result."""
 
     async def run():
         try:

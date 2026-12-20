@@ -212,3 +212,14 @@ def test_only_the_newest_chats_stay_in_memory(chat_client, monkeypatch):
     for n in range(3):
         events_of(chat_client.post("/ask", json={"question": "Q?", "chat_id": f"chat-{n:08d}"}, headers=EXT))
     assert list(server.CHATS) == ["chat-00000001", "chat-00000002"]
+
+
+def test_logs_go_to_the_home_folder_by_default_not_into_the_repo(monkeypatch, tmp_path):
+    monkeypatch.delenv("SIDEKICK_LOG_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert server.log_dir() == tmp_path / ".stock-sidekick" / "logs"
+
+
+def test_log_dir_setting_still_wins(monkeypatch, tmp_path):
+    monkeypatch.setenv("SIDEKICK_LOG_DIR", str(tmp_path / "mine"))
+    assert server.log_dir() == tmp_path / "mine"
