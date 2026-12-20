@@ -2,7 +2,7 @@
 
 A Chrome side panel with a stock research agent. You ask a question; the agent calls an LLM in a loop, uses its own tools for every number (prices, news, SEC filings, indicators, alerts), and shows each step. Built for Assignment 3 (an agentic AI plugin).
 
-**Video:** _YouTube link coming soon_ · **Code:** Python (tools, agent loop, LLM clients, a small local server). The Chrome extension is only the screen.
+**Video:** <https://youtu.be/E7q_gU90KSw> · **Code:** Python (tools, agent loop, LLM clients, a small local server). The Chrome extension is only the screen.
 
 **Data only, not advice.** No buy or sell advice, and no access to a brokerage or any account.
 
@@ -10,7 +10,7 @@ A Chrome side panel with a stock research agent. You ask a question; the agent c
 
 ## For graders
 
-Start with **[one saved chat](examples/logs/20261219-135028-which-sector-is-leading-right-now-and-ho.md)**: 5 questions, all 6 tools, follow-ups and one error, with every LLM reply, tool call and result.
+**[Watch the 71-second demo](https://youtu.be/E7q_gU90KSw)**, then start with **[one saved chat](examples/logs/20261219-135028-which-sector-is-leading-right-now-and-ho.md)**: 5 questions, all 6 tools, follow-ups and one error, with every LLM reply, tool call and result.
 
 | Requirement | Where to look |
 |---|---|
